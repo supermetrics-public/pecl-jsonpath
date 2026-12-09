@@ -11,6 +11,11 @@
   if (val < 0) return NULL
 #define BOOL_OR_ERR int
 
+struct descent_frame {
+  const HashTable* ht;
+  const struct descent_frame* parent;
+};
+
 static BOOL_OR_ERR evaluate_binary(zval* arr_head, zval* arr_cur, struct ast_node* tok);
 static BOOL_OR_ERR evaluate_expression(zval* arr_head, zval* arr_cur, struct ast_node* tok);
 static BOOL_OR_ERR evaluate_unary(zval* arr_head, zval* arr_cur, struct ast_node* tok);
@@ -25,7 +30,10 @@ static void copy_result_or_continue(zval* arr_head, zval* arr_cur, struct ast_no
 static void exec_expression(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval* return_value);
 static void exec_index_filter(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval* return_value);
 static void exec_node_filter(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval* return_value);
-static void exec_recursive_descent(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval* return_value);
+static void exec_recursive_descent(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval* return_value,
+                                   const struct descent_frame* ancestors);
+static bool is_ancestor(const HashTable* ht, const struct descent_frame* ancestors);
+static bool is_stack_exhausted(void);
 static void exec_selector(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval* return_value);
 static void exec_slice(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval* return_value);
 static void exec_wildcard(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval* return_value);
@@ -54,7 +62,7 @@ void eval_ast(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval* return_
       break;
     case AST_RECURSE:
       tok = tok->next;
-      exec_recursive_descent(arr_head, arr_cur, tok, return_value);
+      exec_recursive_descent(arr_head, arr_cur, tok, return_value, NULL);
       break;
     case AST_SELECTOR:
       exec_selector(arr_head, arr_cur, tok, return_value);
@@ -107,24 +115,60 @@ static void exec_wildcard(zval* arr_head, zval* arr_cur, struct ast_node* tok, z
   ZEND_HASH_FOREACH_END();
 }
 
-static void exec_recursive_descent(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval* return_value) {
+static void exec_recursive_descent(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval* return_value,
+                                   const struct descent_frame* ancestors) {
+  if (arr_cur == NULL) {
+    return;
+  }
+
+  bool via_reference = Z_ISREF_P(arr_cur);
   ZVAL_DEREF(arr_cur);
 
-  if (arr_cur == NULL || Z_TYPE_P(arr_cur) != IS_ARRAY) {
+  if (Z_TYPE_P(arr_cur) != IS_ARRAY) {
+    return;
+  }
+
+  if (is_stack_exhausted()) {
+    throw_jsonpath_exception("Maximum nesting depth exceeded during recursive descent");
+    return;
+  }
+
+  const HashTable* ht = Z_ARRVAL_P(arr_cur);
+
+  /* PHP arrays can only form cycles through references */
+  if (via_reference && is_ancestor(ht, ancestors)) {
     return;
   }
 
   eval_ast(arr_head, arr_cur, tok, return_value);
 
+  struct descent_frame frame = {ht, ancestors};
   zval* data;
 
   ZEND_HASH_FOREACH_VAL_IND(HASH_OF(arr_cur), data) {
-    exec_recursive_descent(arr_head, data, tok, return_value);
+    exec_recursive_descent(arr_head, data, tok, return_value, &frame);
     if (EG(exception)) {
       break;
     }
   }
   ZEND_HASH_FOREACH_END();
+}
+
+static bool is_ancestor(const HashTable* ht, const struct descent_frame* ancestors) {
+  for (; ancestors != NULL; ancestors = ancestors->parent) {
+    if (ancestors->ht == ht) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static bool is_stack_exhausted(void) {
+#ifdef ZEND_CHECK_STACK_LIMIT
+  return zend_call_stack_overflowed(EG(stack_limit));
+#else
+  return false;
+#endif
 }
 
 static void exec_node_filter(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval* return_value) {
