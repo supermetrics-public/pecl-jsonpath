@@ -66,6 +66,15 @@ PHP_METHOD(JsonPath_JsonPath, find) {
   struct ast_node* head = parse_jsonpath(lex_tok, &i, lex_tok_count, &pool);
 
   if (head == NULL) {
+    if (!EG(exception)) {
+      throw_jsonpath_exception("Internal parser error: no AST produced");
+    }
+    free_php_objects(&pool);
+    return;
+  }
+
+  if (i < lex_tok_count) {
+    throw_jsonpath_exception("Unexpected token %s after end of JSONPath", LEX_STR[lex_tok[i].type]);
     free_php_objects(&pool);
     return;
   }
