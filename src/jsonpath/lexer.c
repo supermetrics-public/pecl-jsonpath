@@ -75,7 +75,7 @@ bool scan(char** p, struct jpath_token* token, char* json_path) {
             raise_error("Unexpected whitespace", json_path, *p);
             return false;
           case '\0':
-            if (*(*p - 2) == '.') {
+            if (*p - json_path >= 2 && *(*p - 2) == '.') {
               raise_error("Recursive descent operator `..` must be followed by a child selector, filter or wildcard",
                           json_path, *p);
               return false;
@@ -238,9 +238,6 @@ bool scan(char** p, struct jpath_token* token, char* json_path) {
       case '9':
         extract_unbounded_numeric_literal(p, token);
         return true;
-      case ' ':
-        NEXT_CHAR();
-        break;
       default:
         throw_jsonpath_exception("Unrecognized token `%c` at position %ld", CUR_CHAR(), (*p - json_path));
         return false;
@@ -299,6 +296,12 @@ static bool extract_quoted_literal(char** p, char* json_path, struct jpath_token
     NEXT_CHAR();
   }
 
+  if (CUR_CHAR() == '\0') {
+    raise_error("Missing closing quote in string literal", json_path, start);
+    return false;
+  }
+
+  /* consume closing quote */
   NEXT_CHAR();
 
   return true;
@@ -341,7 +344,8 @@ static void extract_unbounded_literal(char** p, struct jpath_token* token) {
 
   EAT_WHITESPACE();
 
-  for (; CUR_CHAR() != '\0' && !isspace(CUR_CHAR()) && (CUR_CHAR() == '_' || CUR_CHAR() == '-' || !ispunct(CUR_CHAR()));
+  for (; CUR_CHAR() != '\0' && !isspace((unsigned char)CUR_CHAR()) &&
+         (CUR_CHAR() == '_' || CUR_CHAR() == '-' || !ispunct((unsigned char)CUR_CHAR()));
        NEXT_CHAR()) {
     token->len++;
   }
@@ -366,7 +370,8 @@ static void extract_boolean_or_null_literal(char** p, struct jpath_token* token)
   token->type = LEX_LITERAL;
   token->val = *p;
 
-  for (; CUR_CHAR() != '\0' && !isspace(CUR_CHAR()) && (CUR_CHAR() == '_' || CUR_CHAR() == '-' || !ispunct(CUR_CHAR()));
+  for (; CUR_CHAR() != '\0' && !isspace((unsigned char)CUR_CHAR()) &&
+         (CUR_CHAR() == '_' || CUR_CHAR() == '-' || !ispunct((unsigned char)CUR_CHAR()));
        NEXT_CHAR()) {
     token->len++;
   }
