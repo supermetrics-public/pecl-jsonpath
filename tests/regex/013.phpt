@@ -26,6 +26,9 @@ $cases = [
     [[["a" => "x"]], "\$[?(@.a =~ ['k1','k2'])]"],
     [[["a" => "x", "p" => 4096]], '$[?(@.a =~ @.p)]'],
     [[["a" => "x", "p" => ["aaaa", "b"]]], '$[?(@.a =~ @.p)]'],
+    [[["a" => "x"]], '$[?(@.a == "x" && @.a =~ 5)]'],
+    [[["a" => "x"]], '$[?(!(@.a =~ 5))]'],
+    [["n" => [["a" => "x"]]], '$..[?(@.a =~ 5)]'],
 ];
 
 foreach ($cases as [$caseData, $query]) {
@@ -46,3 +49,6 @@ $[?(@.a =~ (@.a == "x"))]: Regex pattern must be a string, bool given
 $[?(@.a =~ ['k1','k2'])]: Regex pattern must be a string, array given
 $[?(@.a =~ @.p)]: Regex pattern must be a string, int given
 $[?(@.a =~ @.p)]: Regex pattern must be a string, array given
+$[?(@.a == "x" && @.a =~ 5)]: Regex pattern must be a string, int given
+$[?(!(@.a =~ 5))]: Regex pattern must be a string, int given
+$..[?(@.a =~ 5)]: Regex pattern must be a string, int given
