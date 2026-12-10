@@ -1,5 +1,5 @@
 --TEST--
-Test negated selector as right operand of logical AND
+Test negated selector as right operand of logical AND (existence, not falsiness)
 --SKIPIF--
 <?php if (!extension_loaded("jsonpath")) print "skip"; ?>
 --FILE--
@@ -10,6 +10,7 @@ $data = [
     ["a" => 1, "b" => true],
     ["a" => 2],
     ["a" => 2, "b" => true],
+    ["a" => 1, "b" => false],
 ];
 
 $jsonPath = new \JsonPath\JsonPath();
