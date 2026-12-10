@@ -153,6 +153,13 @@ PHP_MSHUTDOWN_FUNCTION(jsonpath) {
 }
 /* }}} */
 
+PHP_RINIT_FUNCTION(jsonpath) {
+#if defined(ZTS) && defined(COMPILE_DL_JSONPATH)
+  ZEND_TSRMLS_CACHE_UPDATE();
+#endif
+  return SUCCESS;
+}
+
 /* {{{ PHP_MINFO_FUNCTION
  */
 PHP_MINFO_FUNCTION(jsonpath) {
@@ -180,7 +187,7 @@ zend_module_entry jsonpath_module_entry = {
     jsonpath_functions,        /**/
     PHP_MINIT(jsonpath),       /**/
     PHP_MSHUTDOWN(jsonpath),   /**/
-    NULL,                      /* nothing to do at request start */
+    PHP_RINIT(jsonpath),       /**/
     NULL,                      /* nothing to do at request end */
     PHP_MINFO(jsonpath),       /**/
     PHP_JSONPATH_VERSION,      /**/
@@ -189,5 +196,8 @@ zend_module_entry jsonpath_module_entry = {
 /* }}} */
 
 #ifdef COMPILE_DL_JSONPATH
+#ifdef ZTS
+ZEND_TSRMLS_CACHE_DEFINE()
+#endif
 ZEND_GET_MODULE(jsonpath)
 #endif
