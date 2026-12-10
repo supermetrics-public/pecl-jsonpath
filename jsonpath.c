@@ -35,6 +35,12 @@ PHP_METHOD(JsonPath_JsonPath, find) {
     return;
   }
 
+  size_t nul_pos = strlen(j_path);
+  if (nul_pos != j_path_len) {
+    throw_jsonpath_exception("Query contains a NUL byte at position %zu", nul_pos);
+    return;
+  }
+
   /* tokenize JSON-path string */
 
   struct jpath_token lex_tok[LEX_TOK_ARR_LEN];
@@ -43,6 +49,9 @@ PHP_METHOD(JsonPath_JsonPath, find) {
   bool scan_ok = scan_tokens(j_path, lex_tok, &lex_tok_count);
 
   if (!scan_ok) {
+    if (!EG(exception)) {
+      throw_jsonpath_exception("Internal lexer error: tokenization failed without an error");
+    }
     return;
   }
 
@@ -85,7 +94,15 @@ static bool scan_tokens(char* json_path, struct jpath_token* tok, int* tok_count
   char* p = json_path;
   int i = 0;
 
-  while (*p != '\0') {
+  for (;;) {
+    while (*p == ' ') {
+      p++;
+    }
+
+    if (*p == '\0') {
+      break;
+    }
+
     if (i >= LEX_TOK_ARR_LEN) {
       throw_jsonpath_exception("The query is too long, token count exceeds maximum amount (%d)", LEX_TOK_ARR_LEN);
       return false;
@@ -136,6 +153,13 @@ PHP_MSHUTDOWN_FUNCTION(jsonpath) {
 }
 /* }}} */
 
+PHP_RINIT_FUNCTION(jsonpath) {
+#if defined(ZTS) && defined(COMPILE_DL_JSONPATH)
+  ZEND_TSRMLS_CACHE_UPDATE();
+#endif
+  return SUCCESS;
+}
+
 /* {{{ PHP_MINFO_FUNCTION
  */
 PHP_MINFO_FUNCTION(jsonpath) {
@@ -163,7 +187,7 @@ zend_module_entry jsonpath_module_entry = {
     jsonpath_functions,        /**/
     PHP_MINIT(jsonpath),       /**/
     PHP_MSHUTDOWN(jsonpath),   /**/
-    NULL,                      /* nothing to do at request start */
+    PHP_RINIT(jsonpath),       /**/
     NULL,                      /* nothing to do at request end */
     PHP_MINFO(jsonpath),       /**/
     PHP_JSONPATH_VERSION,      /**/
@@ -172,5 +196,8 @@ zend_module_entry jsonpath_module_entry = {
 /* }}} */
 
 #ifdef COMPILE_DL_JSONPATH
+#ifdef ZTS
+ZEND_TSRMLS_CACHE_DEFINE()
+#endif
 ZEND_GET_MODULE(jsonpath)
 #endif
