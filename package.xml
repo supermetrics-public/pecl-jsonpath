@@ -16,9 +16,9 @@
   <email/>
   <active>yes</active>
  </lead>
- <date>2026-11-24</date>
+ <date>2026-12-10</date>
  <version>
-  <release>5.0.0</release>
+  <release>5.0.1</release>
   <api>5.0.0</api>
  </version>
  <stability>
@@ -27,14 +27,21 @@
  </stability>
  <license uri="https://www.php.net/license/3_01.txt">PHP License</license>
  <notes>
-## Breaking changes
-- The minimum supported PHP version is now 8.3. PHP 8.1 reached end of life on 2025-12-31 and PHP 8.2 reaches it on 2026-12-31; `composer.json` and the PECL package metadata now require PHP 8.3 or newer.
-- The package API version is now 5.0.0.
+## Security
+- Fixed a heap out-of-bounds read when a query contains an unterminated quoted string, for example `$['abc` ([GHSA-f76j-rh6f-cxvq](https://github.com/supermetrics-public/pecl-jsonpath/security/advisories/GHSA-f76j-rh6f-cxvq)). Applications that pass untrusted input as the query string should upgrade.
+
+## Bug fixes
+- A query consisting of a single `.` no longer reads before the start of the query string.
+- Non-ASCII node names no longer pass negative values to `ctype` functions.
+- Trailing spaces in a query are now ignored, like leading spaces. Previously `find()` returned `NULL`.
+- Queries containing a NUL byte now throw `JsonPathException` instead of being silently truncated at the NUL.
+- Fixed linking of thread-safe (ZTS) Windows builds.
 
 ## What's Changed
-* Drop support for PHP 8.1 and 8.2 by @crocodele in https://github.com/supermetrics-public/pecl-jsonpath/pull/216
+* chore: add cppcheck CI and clean up repo metadata by @dchonch in https://github.com/supermetrics-public/pecl-jsonpath/pull/218
+* fix: harden lexer against out-of-bounds reads and malformed input by @crocodele in https://github.com/supermetrics-public/pecl-jsonpath/pull/219
 
-**Full Changelog**: https://github.com/supermetrics-public/pecl-jsonpath/compare/v4.0.0...v5.0.0
+**Full Changelog**: https://github.com/supermetrics-public/pecl-jsonpath/compare/v5.0.0...v5.0.1
  </notes>
  <contents>
   <dir name="/">
@@ -86,6 +93,8 @@
     <file name="024.phpt" role="test"/>
     <file name="025.phpt" role="test"/>
     <file name="026.phpt" role="test"/>
+    <file name="027.phpt" role="test"/>
+    <file name="028.phpt" role="test"/>
     <dir name="bounds_checks">
      <file name="002.phpt" role="test"/>
      <file name="003.phpt" role="test"/>
@@ -376,6 +385,15 @@
      <file name="002.phpt" role="test"/>
      <file name="004.phpt" role="test"/>
      <file name="005.phpt" role="test"/>
+     <file name="006.phpt" role="test"/>
+     <file name="007.phpt" role="test"/>
+     <file name="008.phpt" role="test"/>
+     <file name="009.phpt" role="test"/>
+     <file name="010.phpt" role="test"/>
+     <file name="011.phpt" role="test"/>
+     <file name="012.phpt" role="test"/>
+     <file name="013.phpt" role="test"/>
+     <file name="014.phpt" role="test"/>
     </dir>
     <dir name="parse_errs">
      <file name="001.phpt" role="test"/>
@@ -414,6 +432,36 @@
  <providesextension>jsonpath</providesextension>
  <extsrcrelease/>
  <changelog>
+  <release>
+   <date>2026-12-10</date>
+   <time>11:21:08</time>
+   <version>
+    <release>5.0.1</release>
+    <api>5.0.0</api>
+   </version>
+   <stability>
+    <release>stable</release>
+    <api>stable</api>
+   </stability>
+   <license uri="https://www.php.net/license/3_01.txt">PHP License</license>
+   <notes>
+## Security
+- Fixed a heap out-of-bounds read when a query contains an unterminated quoted string, for example `$['abc` ([GHSA-f76j-rh6f-cxvq](https://github.com/supermetrics-public/pecl-jsonpath/security/advisories/GHSA-f76j-rh6f-cxvq)). Applications that pass untrusted input as the query string should upgrade.
+
+## Bug fixes
+- A query consisting of a single `.` no longer reads before the start of the query string.
+- Non-ASCII node names no longer pass negative values to `ctype` functions.
+- Trailing spaces in a query are now ignored, like leading spaces. Previously `find()` returned `NULL`.
+- Queries containing a NUL byte now throw `JsonPathException` instead of being silently truncated at the NUL.
+- Fixed linking of thread-safe (ZTS) Windows builds.
+
+## What's Changed
+* chore: add cppcheck CI and clean up repo metadata by @dchonch in https://github.com/supermetrics-public/pecl-jsonpath/pull/218
+* fix: harden lexer against out-of-bounds reads and malformed input by @crocodele in https://github.com/supermetrics-public/pecl-jsonpath/pull/219
+
+**Full Changelog**: https://github.com/supermetrics-public/pecl-jsonpath/compare/v5.0.0...v5.0.1
+   </notes>
+  </release>
   <release>
    <date>2026-11-24</date>
    <time>12:08:40</time>
