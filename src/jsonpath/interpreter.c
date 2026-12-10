@@ -445,19 +445,23 @@ static BOOL_OR_ERR evaluate_unary(zval* arr_head, zval* arr_cur, struct ast_node
   return false;
 }
 
+static bool is_logical_node(struct ast_node* tok) {
+  return tok->type == AST_OR || tok->type == AST_AND;
+}
+
 zval* evaluate_operand(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct ast_node* operand, zval* tmp_val) {
   if (is_binary(operand->type)) {
     int result = evaluate_binary(arr_head, arr_cur, operand);
     RETURN_NULL_IF_ERR(result);
     ZVAL_BOOL(tmp_val, result);
     return tmp_val;
-  } else if (is_unary(tok->type)) {
+  } else if (is_unary(operand->type) && is_logical_node(tok)) {
+    /* ?(!@.selector <or|and> [operand]) */
     int result = evaluate_unary(arr_head, arr_cur, operand);
     RETURN_NULL_IF_ERR(result);
     ZVAL_BOOL(tmp_val, result);
     return tmp_val;
-  } else if ((operand->type == AST_SELECTOR || operand->type == AST_CUR_NODE) &&
-             (tok->type == AST_OR || tok->type == AST_AND)) {
+  } else if ((operand->type == AST_SELECTOR || operand->type == AST_CUR_NODE) && is_logical_node(tok)) {
     /* ?(@.selector <or|and> [operand]) */
     zval* tmp = evaluate_primary(operand, tmp_val, arr_head, arr_cur);
     if (tmp == NULL) {
