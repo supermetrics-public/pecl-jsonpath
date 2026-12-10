@@ -15,9 +15,11 @@ static BOOL_OR_ERR evaluate_binary(zval* arr_head, zval* arr_cur, struct ast_nod
 static BOOL_OR_ERR evaluate_expression(zval* arr_head, zval* arr_cur, struct ast_node* tok);
 static BOOL_OR_ERR evaluate_unary(zval* arr_head, zval* arr_cur, struct ast_node* tok);
 static bool break_if_result_found(zval* return_value);
+static bool should_stop_iteration(zval* return_value);
+static BOOL_OR_ERR negate(BOOL_OR_ERR result);
 static bool can_check_inequality(zval* lhs, zval* rhs);
 static bool can_shortcut_binary_evaluation(struct ast_node* operator, zval * operand);
-static bool compare_rgxp(zval* lh, zval* rh);
+static BOOL_OR_ERR compare_rgxp(zval* lh, zval* rh);
 static int compare(zval* lh, zval* rh);
 static void copy_result_or_continue(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval* return_value);
 static void exec_expression(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval* return_value);
@@ -98,7 +100,7 @@ static void exec_wildcard(zval* arr_head, zval* arr_cur, struct ast_node* tok, z
 
   ZEND_HASH_FOREACH_VAL_IND(HASH_OF(arr_cur), data) {
     copy_result_or_continue(arr_head, data, tok, return_value);
-    if (break_if_result_found(return_value)) {
+    if (should_stop_iteration(return_value)) {
       break;
     }
   }
@@ -118,6 +120,9 @@ static void exec_recursive_descent(zval* arr_head, zval* arr_cur, struct ast_nod
 
   ZEND_HASH_FOREACH_VAL_IND(HASH_OF(arr_cur), data) {
     exec_recursive_descent(arr_head, data, tok, return_value);
+    if (EG(exception)) {
+      break;
+    }
   }
   ZEND_HASH_FOREACH_END();
 }
@@ -140,7 +145,7 @@ static void exec_node_filter(zval* arr_head, zval* arr_cur, struct ast_node* tok
     }
     if (data != NULL) {
       copy_result_or_continue(arr_head, data, tok, return_value);
-      if (break_if_result_found(return_value)) {
+      if (should_stop_iteration(return_value)) {
         break;
       }
     }
@@ -163,7 +168,7 @@ static void exec_index_filter(zval* arr_head, zval* arr_cur, struct ast_node* to
     zval* data;
     if ((data = zend_hash_index_find(HASH_OF(arr_cur), index)) != NULL) {
       copy_result_or_continue(arr_head, data, tok, return_value);
-      if (break_if_result_found(return_value)) {
+      if (should_stop_iteration(return_value)) {
         break;
       }
     }
@@ -225,7 +230,7 @@ static void exec_slice(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval
     for (i = range_start; i < range_end; i += range_step) {
       if ((data = zend_hash_index_find(HASH_OF(arr_cur), i)) != NULL) {
         copy_result_or_continue(arr_head, data, tok, return_value);
-        if (break_if_result_found(return_value)) {
+        if (should_stop_iteration(return_value)) {
           break;
         }
       }
@@ -239,7 +244,7 @@ static void exec_slice(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval
     for (i = range_start; i > range_end; i += range_step) {
       if ((data = zend_hash_index_find(HASH_OF(arr_cur), i)) != NULL) {
         copy_result_or_continue(arr_head, data, tok, return_value);
-        if (break_if_result_found(return_value)) {
+        if (should_stop_iteration(return_value)) {
           break;
         }
       }
@@ -261,7 +266,7 @@ static void exec_expression(zval* arr_head, zval* arr_cur, struct ast_node* tok,
     }
     if (res) {
       copy_result_or_continue(arr_head, data, tok, return_value);
-      if (break_if_result_found(return_value)) {
+      if (should_stop_iteration(return_value)) {
         break;
       }
     }
@@ -277,12 +282,31 @@ int compare(zval* lh, zval* rh) {
   return (int)Z_LVAL(result);
 }
 
-static bool compare_rgxp(zval* lh, zval* rh) {
+static const char* pcre_error_message(php_pcre_error_code code) {
+  switch (code) {
+    case PHP_PCRE_BACKTRACK_LIMIT_ERROR:
+      return "Backtrack limit exhausted";
+    case PHP_PCRE_RECURSION_LIMIT_ERROR:
+      return "Recursion limit exhausted";
+    case PHP_PCRE_BAD_UTF8_ERROR:
+      return "Malformed UTF-8 characters, possibly incorrectly encoded";
+    case PHP_PCRE_BAD_UTF8_OFFSET_ERROR:
+      return "The offset did not correspond to the beginning of a valid UTF-8 code point";
+    case PHP_PCRE_JIT_STACKLIMIT_ERROR:
+      return "JIT stack limit exhausted";
+    case PHP_PCRE_NO_ERROR:
+      return "Matching failed";
+    default:
+      return "Internal error";
+  }
+}
+
+static BOOL_OR_ERR compare_rgxp(zval* lh, zval* rh) {
   pcre_cache_entry* pce;
 
   if ((pce = pcre_get_compiled_regex_cache(Z_STR_P(rh))) == NULL) {
     throw_jsonpath_exception("Invalid regex pattern `%s`", Z_STRVAL_P(rh));
-    return false;
+    return BOOL_ERR;
   }
 
   zend_string* zs_lh;
@@ -306,26 +330,31 @@ static bool compare_rgxp(zval* lh, zval* rh) {
     zs_lh = zend_string_init("false", 5, 0);
   } else {
     zs_lh = zval_get_string(lh);
-    if (!zs_lh) {
-      throw_jsonpath_exception("Failed to convert value to string for regex matching");
-      return false;
-    }
+  }
+
+  if (EG(exception)) {
+    zend_string_release_ex(zs_lh, 0);
+    return BOOL_ERR;
   }
 
   zval retval;
-  zval subpats;
 
   ZVAL_NULL(&retval);
-  ZVAL_NULL(&subpats);
 
+  /* NULL subpats: the subpattern code paths can fail without setting PCRE_G(error_code) */
 #if PHP_VERSION_ID >= 80400
-  php_pcre_match_impl(pce, zs_lh, &retval, &subpats, 0, 0, 0);
+  php_pcre_match_impl(pce, zs_lh, &retval, NULL, 0, 0, 0);
 #else
-  php_pcre_match_impl(pce, zs_lh, &retval, &subpats, 0, 0, 0, 0);
+  php_pcre_match_impl(pce, zs_lh, &retval, NULL, 0, 0, 0, 0);
 #endif
 
   zend_string_release_ex(zs_lh, 0);
-  zval_ptr_dtor(&subpats);
+
+  if (Z_TYPE(retval) != IS_LONG) {
+    throw_jsonpath_exception("Regex match failed for pattern `%s`: %s", Z_STRVAL_P(rh),
+                             pcre_error_message(PCRE_G(error_code)));
+    return BOOL_ERR;
+  }
 
   return Z_LVAL(retval) > 0;
 }
@@ -377,6 +406,10 @@ static bool break_if_result_found(zval* return_value) {
   return Z_TYPE_P(return_value) == IS_INDIRECT && Z_INDIRECT_P(return_value) != NULL;
 }
 
+static bool should_stop_iteration(zval* return_value) {
+  return EG(exception) || break_if_result_found(return_value);
+}
+
 static void copy_result_or_continue(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval* return_value) {
   if (tok->next == NULL) {
     if (Z_TYPE_P(return_value) == IS_ARRAY) {
@@ -420,13 +453,17 @@ static BOOL_OR_ERR evaluate_expression(zval* arr_head, zval* arr_cur, struct ast
   return false;
 }
 
+static BOOL_OR_ERR negate(BOOL_OR_ERR result) {
+  return result == BOOL_ERR ? BOOL_ERR : !result;
+}
+
 static BOOL_OR_ERR evaluate_unary(zval* arr_head, zval* arr_cur, struct ast_node* tok) {
   zval tmp = {0};
 
   if (is_unary(tok->data.d_unary.right->type)) {
-    return !evaluate_unary(arr_head, arr_cur, tok->data.d_unary.right);
+    return negate(evaluate_unary(arr_head, arr_cur, tok->data.d_unary.right));
   } else if (is_binary(tok->data.d_unary.right->type)) {
-    return !evaluate_binary(arr_head, arr_cur, tok->data.d_unary.right);
+    return negate(evaluate_binary(arr_head, arr_cur, tok->data.d_unary.right));
   } else if (tok->data.d_unary.right->type == AST_SELECTOR || tok->data.d_unary.right->type == AST_CUR_NODE) {
     /* ?(!@.selector) */
     zval* res = evaluate_primary(tok->data.d_unary.right, &tmp, arr_head, arr_cur);
