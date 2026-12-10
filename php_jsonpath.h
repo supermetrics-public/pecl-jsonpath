@@ -34,10 +34,6 @@ extern zend_module_entry jsonpath_module_entry;
 #define PHP_JSONPATH_API
 #endif
 
-#if defined(ZTS) && defined(COMPILE_DL_JSONPATH)
-ZEND_TSRMLS_CACHE_EXTERN()
-#endif
-
 #endif /* PHP_JSONPATH_H */
 
 /*
