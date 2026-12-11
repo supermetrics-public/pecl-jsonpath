@@ -381,8 +381,7 @@ static void copy_result_or_continue(zval* arr_head, zval* arr_cur, struct ast_no
   if (tok->next == NULL) {
     if (Z_TYPE_P(return_value) == IS_ARRAY) {
       zval tmp;
-      ZVAL_COPY_VALUE(&tmp, arr_cur);
-      zval_copy_ctor(&tmp);
+      ZVAL_COPY_DEREF(&tmp, arr_cur);
       add_next_index_zval(return_value, &tmp);
     } else if (Z_TYPE_P(return_value) == IS_INDIRECT) {
       ZVAL_INDIRECT(return_value, arr_cur);
