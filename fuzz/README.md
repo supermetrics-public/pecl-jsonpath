@@ -27,7 +27,8 @@ fuzz/out/fuzz_find -dict=fuzz/jsonpath.dict -timeout=10 -rss_limit_mb=2048 -arti
 
 Findings are written as `fuzz/out/crash-<sha1>` (or `leak-`, `timeout-`, `oom-`).
 
-Replay inputs (no fuzzing): `fuzz/out/fuzz_find -timeout=10 fuzz/corpus/*` or `fuzz/out/fuzz_find fuzz/out/crash-<sha1>`.
+Replay inputs (no fuzzing): `fuzz/out/fuzz_find -timeout=10 -artifact_prefix=fuzz/out/ fuzz/corpus/*` or
+`fuzz/out/fuzz_find fuzz/out/crash-<sha1>`.
 
 ## CI
 
