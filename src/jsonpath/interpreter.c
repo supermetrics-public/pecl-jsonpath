@@ -304,6 +304,12 @@ static const char* pcre_error_message(php_pcre_error_code code) {
 static BOOL_OR_ERR compare_rgxp(zval* lh, zval* rh) {
   pcre_cache_entry* pce;
 
+  ZVAL_DEREF(rh);
+  if (Z_TYPE_P(rh) != IS_STRING) {
+    throw_jsonpath_exception("Regex pattern must be a string, %s given", zend_zval_type_name(rh));
+    return BOOL_ERR;
+  }
+
   if ((pce = pcre_get_compiled_regex_cache(Z_STR_P(rh))) == NULL) {
     throw_jsonpath_exception("Invalid regex pattern `%s`", Z_STRVAL_P(rh));
     return BOOL_ERR;
