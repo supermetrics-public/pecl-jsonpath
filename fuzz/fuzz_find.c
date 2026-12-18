@@ -23,6 +23,11 @@ static const char DEFAULT_DOC[] =
 extern zend_module_entry jsonpath_module_entry;
 extern zend_class_entry* jsonpath_ce;
 
+/* zend_register_functions() keeps only a past-the-end pointer to return-type-only arg_info, which LSan can't see */
+const char* __lsan_default_suppressions(void) {
+  return "leak:zend_register_functions\n";
+}
+
 static int startup_with_jsonpath(sapi_module_struct* sapi_module) {
   return php_module_startup(sapi_module, &jsonpath_module_entry);
 }
