@@ -16,7 +16,7 @@ $jsonPath = new \JsonPath\JsonPath();
 print_r($jsonPath->find($obj, "$..['val',2]"));
 ?>
 --EXPECTF--
-Fatal error: Uncaught JsonPath\JsonPathException: Expected string literal, got LEX_LITERAL_NUMERIC in key union filter in %s
+Fatal error: Uncaught JsonPath\JsonPathException: Expected string literal, got `2` at position 10 in key union filter in %s
 Stack trace:
 %s
 %s

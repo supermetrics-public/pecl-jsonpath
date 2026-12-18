@@ -9,7 +9,7 @@ $jsonPath = new \JsonPath\JsonPath();
 
 $jsonPath->find(['a' => 5], '$.a)');
 --EXPECTF--
-Fatal error: Uncaught JsonPath\JsonPathException: Unexpected token LEX_PAREN_CLOSE after end of JSONPath in %s
+Fatal error: Uncaught JsonPath\JsonPathException: Unexpected `)` at position 3 after end of JSONPath in %s
 Stack trace:
 %s
 %s
