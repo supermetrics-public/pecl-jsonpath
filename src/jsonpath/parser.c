@@ -1,6 +1,5 @@
 #include "parser.h"
 
-#include <limits.h>
 #include <php.h>
 
 #include "exceptions.h"
@@ -23,7 +22,7 @@
 
 static bool is_logical_operator(lex_token type);
 static bool make_numeric_node(struct ast_node* tok, char* str, int str_len);
-static bool numeric_to_long(char* str, int str_len, long* dest);
+static bool numeric_to_long(char* str, int str_len, zend_long* dest);
 static bool validate_expression_head(struct ast_node* tok);
 static struct ast_node* get_binary_node_from_pool(struct node_pool* pool, enum ast_type type, struct ast_node* left,
                                                   struct ast_node* right);
@@ -41,7 +40,7 @@ static struct ast_node* parse_union_filter(PARSER_PARAMS);
 static struct ast_node* parse_union_filter_index(PARSER_PARAMS);
 static struct ast_node* parse_union_filter_key(PARSER_PARAMS);
 static struct ast_node* parse_union_filter_slice(PARSER_PARAMS);
-static void ht_append_long(HashTable* ht, long val);
+static void ht_append_long(HashTable* ht, zend_long val);
 static void ht_append_string(HashTable* ht, char* str, int len);
 
 const char* AST_STR[] = {
@@ -96,7 +95,7 @@ static struct ast_node* get_node_from_pool(struct node_pool* pool, enum ast_type
   return node;
 }
 
-static void ht_append_long(HashTable* ht, long val) {
+static void ht_append_long(HashTable* ht, zend_long val) {
   zval tmp;
   ZVAL_ARR(&tmp, ht);
   add_index_long(&tmp, zend_hash_num_elements(ht), val);
@@ -125,7 +124,7 @@ static struct ast_node* parse_union_filter_index(PARSER_PARAMS) {
 
   while (HAS_TOKEN()) {
     if (CUR_TOKEN() == LEX_LITERAL_NUMERIC) {
-      long idx = 0;
+      zend_long idx = 0;
       if (!numeric_to_long(CUR_TOKEN_LITERAL(), CUR_TOKEN_LEN(), &idx)) {
         throw_jsonpath_exception("Unable to parse filter index value");
         return NULL;
@@ -191,30 +190,54 @@ static struct ast_node* parse_union_filter_key(PARSER_PARAMS) {
   return ret;
 }
 
+#define SLICE_PART_COUNT 3
+
+static void set_slice_part(struct ast_node* slice, int part, zend_long value) {
+  switch (part) {
+    case 0:
+      slice->data.d_slice.start = value;
+      slice->data.d_slice.has_start = true;
+      return;
+    case 1:
+      slice->data.d_slice.end = value;
+      slice->data.d_slice.has_end = true;
+      return;
+    default:
+      slice->data.d_slice.step = value;
+      return;
+  }
+}
+
 static struct ast_node* parse_union_filter_slice(PARSER_PARAMS) {
   struct ast_node* ret = GET_NODE(AST_UNION_SLICE);
   RETURN_IF_NULL(ret);
-  ret->data.d_list.ht = zend_new_array(1);
+  ret->data.d_slice.has_start = false;
+  ret->data.d_slice.has_end = false;
+  ret->data.d_slice.step = 1;
 
-  int slice_count = 0;
+  int part = 0;
+  bool part_has_value = false;
 
   while (HAS_TOKEN()) {
     if (CUR_TOKEN() == LEX_LITERAL_NUMERIC) {
-      long idx = 0;
+      if (part_has_value) {
+        throw_jsonpath_exception("Expected slice separator `:`, got %s in slice union filter", LEX_STR[CUR_TOKEN()]);
+        return NULL;
+      }
 
-      if (!numeric_to_long(CUR_TOKEN_LITERAL(), CUR_TOKEN_LEN(), &idx)) {
+      zend_long value = 0;
+      if (!numeric_to_long(CUR_TOKEN_LITERAL(), CUR_TOKEN_LEN(), &value)) {
         throw_jsonpath_exception("Unable to parse filter index value");
         return NULL;
       }
-      ht_append_long(ret->data.d_list.ht, idx);
+      set_slice_part(ret, part, value);
+      part_has_value = true;
     } else if (CUR_TOKEN() == LEX_SLICE) {
-      slice_count++;
-      /* [:a] => [0:a] */
-      /* [a::] => [a:0:] */
-      if (slice_count > zend_hash_num_elements(ret->data.d_list.ht)) {
-        if (slice_count == 1 || slice_count == 2) {
-          ht_append_long(ret->data.d_list.ht, INT_MAX);
-        }
+      part++;
+      part_has_value = false;
+      if (part >= SLICE_PART_COUNT) {
+        throw_jsonpath_exception("Too many slice separators `:` in slice union filter");
+        return NULL;
       }
     } else {
       throw_jsonpath_exception("Expected slice separator `:` or integer, got %s in slice union filter",
@@ -647,7 +670,7 @@ static bool make_numeric_node(struct ast_node* tok, char* str, int str_len) {
   }
 }
 
-static bool numeric_to_long(char* str, int str_len, long* dest) {
+static bool numeric_to_long(char* str, int str_len, zend_long* dest) {
   zend_long lval;
   double dval;
   int oflow_info;
@@ -692,14 +715,21 @@ void free_php_objects(struct node_pool* pool) {
   for (i = 0; i < pool->cur_index; i++) {
     if (pool->nodes[i].type == AST_LITERAL) {
       zend_string_release(pool->nodes[i].data.d_literal.str);
-    } else if (pool->nodes[i].type == AST_UNION_KEY || pool->nodes[i].type == AST_UNION_INDEX ||
-               pool->nodes[i].type == AST_UNION_SLICE) {
+    } else if (pool->nodes[i].type == AST_UNION_KEY || pool->nodes[i].type == AST_UNION_INDEX) {
       zend_array_destroy(pool->nodes[i].data.d_list.ht);
     }
   }
 }
 
 #ifdef JSONPATH_DEBUG
+static void print_slice_bound(bool is_set, zend_long bound) {
+  if (is_set) {
+    printf("%lld", (long long)bound);
+  } else {
+    printf("-");
+  }
+}
+
 void print_ast(struct ast_node* head, const char* m, int level) {
   int i;
 
@@ -737,7 +767,7 @@ void print_ast(struct ast_node* head, const char* m, int level) {
         print_ast(head->data.d_expression.head, m, level + 1);
         break;
       case AST_LONG:
-        printf(" [val=%ld]\n", head->data.d_long.value);
+        printf(" [val=%lld]\n", (long long)head->data.d_long.value);
         break;
       case AST_DOUBLE:
         printf(" [val=%f]\n", head->data.d_double.value);
@@ -760,9 +790,11 @@ void print_ast(struct ast_node* head, const char* m, int level) {
         printf(" [val=%.*s]\n", (int)head->data.d_literal.str->len, head->data.d_literal.str->val);
         break;
       case AST_UNION_SLICE:
-        printf(" [start=%d end=%d step=%d]\n", (int)Z_LVAL_P(zend_hash_index_find(head->data.d_list.ht, 0)),
-               (int)Z_LVAL_P(zend_hash_index_find(head->data.d_list.ht, 1)),
-               (int)Z_LVAL_P(zend_hash_index_find(head->data.d_list.ht, 2)));
+        printf(" [start=");
+        print_slice_bound(head->data.d_slice.has_start, head->data.d_slice.start);
+        printf(" end=");
+        print_slice_bound(head->data.d_slice.has_end, head->data.d_slice.end);
+        printf(" step=%lld]\n", (long long)head->data.d_slice.step);
         break;
       case AST_NEGATION:
         printf("\n");
