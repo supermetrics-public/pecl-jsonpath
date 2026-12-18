@@ -9,7 +9,7 @@ $jsonPath = new \JsonPath\JsonPath();
 
 $jsonPath->find(['a' => 5], '$.a > 100');
 --EXPECTF--
-Fatal error: Uncaught JsonPath\JsonPathException: Unexpected token LEX_GT after end of JSONPath in %s
+Fatal error: Uncaught JsonPath\JsonPathException: Unexpected `>` at position 4 after end of JSONPath in %s
 Stack trace:
 %s
 %s

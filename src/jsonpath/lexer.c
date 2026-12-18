@@ -2,6 +2,7 @@
 
 #ifndef S_SPLINT_S
 #include <ctype.h>
+#include <string.h>
 #endif
 
 #include "exceptions.h"
@@ -47,6 +48,46 @@ const char* LEX_STR[] = {
     "LEX_SLICE",             /* : */
     "LEX_WILD_CARD",         /* * */
 };
+
+/* Text of fixed tokens; NULL marks tokens shown as written in the query */
+static const char* LEX_TEXT[] = {
+    "&&", /* LEX_AND */
+    ",",  /* LEX_CHILD_SEP */
+    "@",  /* LEX_CUR_NODE */
+    "..", /* LEX_DEEP_SCAN */
+    "==", /* LEX_EQ */
+    "]",  /* LEX_EXPR_END */
+    "[?", /* LEX_EXPR_START */
+    "[",  /* LEX_FILTER_START */
+    ">",  /* LEX_GT */
+    ">=", /* LEX_GTE */
+    NULL, /* LEX_LITERAL */
+    NULL, /* LEX_LITERAL_BOOL */
+    NULL, /* LEX_LITERAL_NULL */
+    NULL, /* LEX_LITERAL_NUMERIC */
+    NULL, /* LEX_LITERAL_UNESCAPED */
+    "<",  /* LEX_LT */
+    "<=", /* LEX_LTE */
+    "!",  /* LEX_NEGATION */
+    "!=", /* LEX_NEQ */
+    NULL, /* LEX_NODE */
+    NULL, /* LEX_NOT_FOUND */
+    "||", /* LEX_OR */
+    ")",  /* LEX_PAREN_CLOSE */
+    "(",  /* LEX_PAREN_OPEN */
+    "=~", /* LEX_RGXP */
+    "$",  /* LEX_ROOT */
+    ":",  /* LEX_SLICE */
+    "*",  /* LEX_WILD_CARD */
+};
+
+const char* token_text(const struct jpath_token* tok) {
+  return LEX_TEXT[tok->type] != NULL ? LEX_TEXT[tok->type] : tok->src;
+}
+
+int token_text_len(const struct jpath_token* tok) {
+  return LEX_TEXT[tok->type] != NULL ? (int)strlen(LEX_TEXT[tok->type]) : tok->src_len;
+}
 
 bool scan(char** p, struct jpath_token* token, char* json_path) {
   token->len = 0;

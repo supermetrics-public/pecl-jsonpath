@@ -39,9 +39,15 @@ struct jpath_token {
   lex_token type;
   char* val;
   int len;
+  const char* src; /* start of the token in the query */
+  int src_len;
+  int pos;
 };
 
 extern const char* LEX_STR[];
+
+const char* token_text(const struct jpath_token* tok);
+int token_text_len(const struct jpath_token* tok);
 
 bool scan(char** p, struct jpath_token* token, char* json_path);
 

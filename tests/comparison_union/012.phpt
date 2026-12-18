@@ -24,7 +24,7 @@ $result = $jsonPath->find($data, "$.*[0,:5]");
 var_dump($result);
 ?>
 --EXPECTF--
-Fatal error: Uncaught JsonPath\JsonPathException: Expected integer, got LEX_SLICE in index union filter in %s
+Fatal error: Uncaught JsonPath\JsonPathException: Expected integer, got `:` at position 6 in index union filter in %s
 Stack trace:
 %s
 %s

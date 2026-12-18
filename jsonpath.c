@@ -74,7 +74,8 @@ PHP_METHOD(JsonPath_JsonPath, find) {
   }
 
   if (i < lex_tok_count) {
-    throw_jsonpath_exception("Unexpected token %s after end of JSONPath", LEX_STR[lex_tok[i].type]);
+    throw_jsonpath_exception("Unexpected `%.*s` at position %d after end of JSONPath", token_text_len(&lex_tok[i]),
+                             token_text(&lex_tok[i]), lex_tok[i].pos);
     free_php_objects(&pool);
     return;
   }
@@ -117,9 +118,13 @@ static bool scan_tokens(char* json_path, struct jpath_token* tok, int* tok_count
       return false;
     }
 
+    char* token_start = p;
     if (!scan(&p, &tok[i], json_path)) {
       return false;
     }
+    tok[i].src = token_start;
+    tok[i].src_len = (int)(p - token_start);
+    tok[i].pos = (int)(token_start - json_path);
 
     i++;
   }
