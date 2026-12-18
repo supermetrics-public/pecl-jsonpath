@@ -722,6 +722,14 @@ void free_php_objects(struct node_pool* pool) {
 }
 
 #ifdef JSONPATH_DEBUG
+static void print_slice_bound(bool is_set, zend_long bound) {
+  if (is_set) {
+    printf("%lld", (long long)bound);
+  } else {
+    printf("-");
+  }
+}
+
 void print_ast(struct ast_node* head, const char* m, int level) {
   int i;
 
@@ -782,8 +790,11 @@ void print_ast(struct ast_node* head, const char* m, int level) {
         printf(" [val=%.*s]\n", (int)head->data.d_literal.str->len, head->data.d_literal.str->val);
         break;
       case AST_UNION_SLICE:
-        printf(" [start=%lld end=%lld step=%lld]\n", (long long)head->data.d_slice.start,
-               (long long)head->data.d_slice.end, (long long)head->data.d_slice.step);
+        printf(" [start=");
+        print_slice_bound(head->data.d_slice.has_start, head->data.d_slice.start);
+        printf(" end=");
+        print_slice_bound(head->data.d_slice.has_end, head->data.d_slice.end);
+        printf(" step=%lld]\n", (long long)head->data.d_slice.step);
         break;
       case AST_NEGATION:
         printf("\n");
