@@ -206,12 +206,13 @@ static void exec_index_filter(zval* arr_head, zval* arr_cur, struct ast_node* to
     return;
   }
 
-  int i;
+  zend_long data_length = zend_hash_num_elements(HASH_OF(arr_cur));
+  zval* index_zv;
 
-  for (i = 0; i < zend_hash_num_elements(tok->data.d_list.ht); i++) {
-    int index = Z_LVAL_P(zend_hash_index_find(tok->data.d_list.ht, i));
+  ZEND_HASH_FOREACH_VAL(tok->data.d_list.ht, index_zv) {
+    zend_long index = Z_LVAL_P(index_zv);
     if (index < 0) {
-      index = zend_hash_num_elements(HASH_OF(arr_cur)) - abs(index);
+      index += data_length;
     }
     zval* data;
     if ((data = zend_hash_index_find(HASH_OF(arr_cur), index)) != NULL) {
@@ -221,6 +222,17 @@ static void exec_index_filter(zval* arr_head, zval* arr_cur, struct ast_node* to
       }
     }
   }
+  ZEND_HASH_FOREACH_END();
+}
+
+static zend_long clamp(zend_long value, zend_long min, zend_long max) {
+  return value < min ? min : (value > max ? max : value);
+}
+
+/* RFC 9535 bounds: [0, length] for positive steps, [-1, length - 1] for negative ones */
+static zend_long resolve_slice_bound(zend_long bound, zend_long data_length, zend_long step) {
+  zend_long resolved = bound < 0 ? bound + data_length : bound;
+  return step > 0 ? clamp(resolved, 0, data_length) : clamp(resolved, -1, data_length - 1);
 }
 
 static void exec_slice(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval* return_value) {
@@ -228,75 +240,31 @@ static void exec_slice(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval
     return;
   }
 
-  zval* data;
-  int i;
-
-  int data_length = zend_hash_num_elements(HASH_OF(arr_cur));
-  int slice_length = zend_hash_num_elements(tok->data.d_list.ht);
-
-  int range_start = Z_LVAL_P(zend_hash_index_find(tok->data.d_list.ht, 0));
-  int range_end = slice_length > 1 ? (int)Z_LVAL_P(zend_hash_index_find(tok->data.d_list.ht, 1)) : INT_MAX;
-  int range_step = slice_length > 2 ? (int)Z_LVAL_P(zend_hash_index_find(tok->data.d_list.ht, 2)) : 1;
-
-  /* Zero-steps are not allowed, abort */
-  if (range_step == 0) {
+  zend_long step = tok->data.d_slice.step;
+  if (step == 0) {
     return;
   }
 
-  /* Replace placeholder with actual value */
-  if (range_start == INT_MAX) {
-    range_start = range_step > 0 ? 0 : data_length - 1;
-  }
-  /* Indexing from the end of the list */
-  else if (range_start < 0) {
-    range_start = data_length - abs(range_start);
-  }
+  zend_long data_length = zend_hash_num_elements(HASH_OF(arr_cur));
+  zend_long start = tok->data.d_slice.has_start ? resolve_slice_bound(tok->data.d_slice.start, data_length, step)
+                                                : (step > 0 ? 0 : data_length - 1);
+  zend_long end = tok->data.d_slice.has_end ? resolve_slice_bound(tok->data.d_slice.end, data_length, step)
+                                            : (step > 0 ? data_length : -1);
 
-  /* Replace placeholder with actual value */
-  if (range_end == INT_MAX) {
-    range_end = range_step > 0 ? data_length : -1;
-  }
-  /* Indexing from the end of the list */
-  else if (range_end < 0) {
-    range_end = data_length - abs(range_end);
-  }
-
-  /* Set suitable boundaries for start index */
-  range_start = range_start < -1 ? -1 : range_start;
-  range_start = range_start > data_length ? data_length : range_start;
-
-  /* Set suitable boundaries for end index */
-  range_end = range_end < -1 ? -1 : range_end;
-  range_end = range_end > data_length ? data_length : range_end;
-
-  if (range_step > 0) {
-    /* Make sure that the range is sane so we don't end up in an infinite loop */
-    if (range_start >= range_end) {
-      return;
-    }
-
-    for (i = range_start; i < range_end; i += range_step) {
-      if ((data = zend_hash_index_find(HASH_OF(arr_cur), i)) != NULL) {
-        copy_result_or_continue(arr_head, data, tok, return_value);
-        if (should_stop_iteration(return_value)) {
-          break;
-        }
+  /* Bounds are clamped, so `end - i` is small; comparing it to step avoids overflowing `i + step` */
+  for (zend_long i = start; step > 0 ? i < end : i > end;) {
+    zval* data = zend_hash_index_find(HASH_OF(arr_cur), i);
+    if (data != NULL) {
+      copy_result_or_continue(arr_head, data, tok, return_value);
+      if (should_stop_iteration(return_value)) {
+        break;
       }
     }
-  } else {
-    /* Make sure that the range is sane so we don't end up in an infinite loop */
-    if (range_start <= range_end) {
-      return;
-    }
 
-    for (i = range_start; i > range_end; i += range_step) {
-      if ((data = zend_hash_index_find(HASH_OF(arr_cur), i)) != NULL) {
-        copy_result_or_continue(arr_head, data, tok, return_value);
-        if (should_stop_iteration(return_value)) {
-          break;
-        }
-      }
+    if (step > 0 ? step >= end - i : step <= end - i) {
+      break;
     }
+    i += step;
   }
 }
 

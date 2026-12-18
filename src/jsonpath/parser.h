@@ -62,8 +62,15 @@ union ast_node_data {
     double value;
   } d_double;
   struct {
-    long value;
+    zend_long value;
   } d_long;
+  struct {
+    zend_long start;
+    zend_long end;
+    zend_long step;
+    bool has_start;
+    bool has_end;
+  } d_slice;
   struct {
     struct ast_node* right;
   } d_unary;
