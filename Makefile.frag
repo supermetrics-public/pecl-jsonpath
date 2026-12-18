@@ -2,6 +2,7 @@ format_files=jsonpath.c \
 	php_jsonpath.h \
 	$(wildcard src/jsonpath/*.c) \
 	$(wildcard src/jsonpath/*.h) \
+	$(wildcard fuzz/*.c) \
 
 findphp:
 	@echo $(PHP_EXECUTABLE)

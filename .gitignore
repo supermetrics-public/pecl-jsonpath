@@ -46,3 +46,6 @@ tests/*/*.sh
 # Code coverage
 jsonpath_lcov.info
 lcov_html/
+
+# Fuzzing
+fuzz/out/
