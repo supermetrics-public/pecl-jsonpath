@@ -32,7 +32,6 @@ concurrency:
 env:
   PHP_VERSION: "8.6.1"
   PHP_SHA256: "0f10e14e6ba8727db99623ec63f71db63f7057bb64553b6da5b6332673cb95dd"
-  PHP_PREFIX: ${{ github.workspace }}/../php-fuzz
 
 jobs:
   fuzz:
@@ -46,12 +45,23 @@ jobs:
       - name: Checkout jsonpath
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Prepare PHP cache key
+        id: toolchain
+        run: |
+          echo "PHP_PREFIX=$RUNNER_TEMP/php-fuzz" >> "$GITHUB_ENV"
+          clang --version | head -n 1
+          echo "clang=$(clang --version | head -n 1 | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      # Only what fuzz/build-fuzzer.sh needs; the PHP binaries in bin/ are most of the install.
       - name: Restore instrumented PHP
         id: php-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ env.PHP_PREFIX }}
-          key: php-fuzz-${{ env.PHP_VERSION }}-${{ hashFiles('fuzz/build-php.sh') }}
+          path: |
+            ${{ env.PHP_PREFIX }}/bin/php-config
+            ${{ env.PHP_PREFIX }}/include
+            ${{ env.PHP_PREFIX }}/lib
+          key: php-fuzz-${{ runner.os }}-${{ runner.arch }}-${{ env.PHP_VERSION }}-${{ steps.toolchain.outputs.clang }}-${{ hashFiles('fuzz/build-php.sh') }}
 
       - name: Build instrumented PHP
         if: steps.php-cache.outputs.cache-hit != 'true'
