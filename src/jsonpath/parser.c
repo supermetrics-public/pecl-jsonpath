@@ -10,12 +10,12 @@
 #define CONSUME_TOKEN() (CUR_POS())++
 #define CUR_TOKEN_LEN() lex_tok[CUR_POS()].len
 #define CUR_TOKEN_LITERAL() lex_tok[CUR_POS()].val
-#define CUR_TOKEN() lex_tok[CUR_POS()].type
-#define PEEK_TOKEN() lex_tok[CUR_POS() + 1].type
-#define GET_NODE(type) get_node_from_pool(pool, type)
-#define GET_BINARY_NODE(type, left, right) get_binary_node_from_pool(pool, type, left, right)
 #define HAS_NEXT_TOKEN() (CUR_POS() < lex_tok_count - 1)
 #define HAS_TOKEN() (CUR_POS() < lex_tok_count)
+#define CUR_TOKEN() (HAS_TOKEN() ? lex_tok[CUR_POS()].type : LEX_NOT_FOUND)
+#define PEEK_TOKEN() (HAS_NEXT_TOKEN() ? lex_tok[CUR_POS() + 1].type : LEX_NOT_FOUND)
+#define GET_NODE(type) get_node_from_pool(pool, type)
+#define GET_BINARY_NODE(type, left, right) get_binary_node_from_pool(pool, type, left, right)
 #define PARSER_ARGS lex_tok, lex_idx, lex_tok_count, pool
 #define PARSER_PARAMS struct jpath_token lex_tok[], int *lex_idx, int lex_tok_count, struct node_pool *pool
 #define RETURN_IF_NULL(param) \
@@ -120,6 +120,7 @@ static struct ast_node* parse_union_filter(PARSER_PARAMS) {
 
 static struct ast_node* parse_union_filter_index(PARSER_PARAMS) {
   struct ast_node* ret = GET_NODE(AST_UNION_INDEX);
+  RETURN_IF_NULL(ret);
   ret->data.d_list.ht = zend_new_array(1);
 
   while (HAS_TOKEN()) {
@@ -154,6 +155,7 @@ static struct ast_node* parse_union_filter_index(PARSER_PARAMS) {
 
 static struct ast_node* parse_union_filter_key(PARSER_PARAMS) {
   struct ast_node* ret = GET_NODE(AST_UNION_KEY);
+  RETURN_IF_NULL(ret);
   ret->data.d_list.ht = zend_new_array(1);
 
   while (HAS_TOKEN()) {
@@ -191,6 +193,7 @@ static struct ast_node* parse_union_filter_key(PARSER_PARAMS) {
 
 static struct ast_node* parse_union_filter_slice(PARSER_PARAMS) {
   struct ast_node* ret = GET_NODE(AST_UNION_SLICE);
+  RETURN_IF_NULL(ret);
   ret->data.d_list.ht = zend_new_array(1);
 
   int slice_count = 0;
@@ -274,6 +277,10 @@ static struct ast_node* parse_operator(PARSER_PARAMS) {
     case LEX_EXPR_START:
       expr = parse_expression(PARSER_ARGS);
       RETURN_IF_NULL(expr);
+      if (CUR_TOKEN() != LEX_EXPR_END) {
+        throw_jsonpath_exception("Missing filter end `]`");
+        return NULL;
+      }
       CONSUME_TOKEN();
       break;
     case LEX_DEEP_SCAN:
@@ -474,6 +481,11 @@ static struct ast_node* parse_unary(PARSER_PARAMS) {
 }
 
 static struct ast_node* parse_primary(PARSER_PARAMS) {
+  if (!HAS_TOKEN()) {
+    throw_jsonpath_exception("Unexpected end of filter expression");
+    return NULL;
+  }
+
   if (CUR_TOKEN() == LEX_LITERAL || CUR_TOKEN() == LEX_LITERAL_UNESCAPED) {
     struct ast_node* ret = GET_NODE(AST_LITERAL);
     RETURN_IF_NULL(ret);
@@ -540,7 +552,7 @@ static struct ast_node* parse_primary(PARSER_PARAMS) {
    * parent/child JSONPaths would be ambiguous. */
   if (CUR_TOKEN() == LEX_ROOT) {
     int start = CUR_POS();
-    int stop = 0;
+    int stop = lex_tok_count;
 
     /* Find the boundary of the JSONPath */
     while (HAS_TOKEN()) {

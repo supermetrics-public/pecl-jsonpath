@@ -1,0 +1,16 @@
+--TEST--
+Ensure exception is thrown for trailing equality after top-level path
+--SKIPIF--
+<?php if (!extension_loaded("jsonpath")) print "skip"; ?>
+--FILE--
+<?php
+
+$jsonPath = new \JsonPath\JsonPath();
+
+$jsonPath->find(['a' => 5], '$.a == 1');
+--EXPECTF--
+Fatal error: Uncaught JsonPath\JsonPathException: Unexpected token LEX_EQ after end of JSONPath in %s
+Stack trace:
+%s
+%s
+%s
