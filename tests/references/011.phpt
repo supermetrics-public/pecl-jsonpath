@@ -6,7 +6,8 @@ if (!extension_loaded("jsonpath")) print "skip";
 if (ini_get("zend.max_allowed_stack_size") === false) print "skip stack limit not supported";
 ?>
 --INI--
-zend.max_allowed_stack_size=512K
+; Auto-detect: a fixed size leaves too little after ASan's larger reserved stack
+zend.max_allowed_stack_size=0
 --FILE--
 <?php
 
