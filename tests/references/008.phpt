@@ -1,5 +1,5 @@
 --TEST--
-Test recursive descent terminates on an indirect reference cycle and returns each match once
+Test recursive descent terminates on an indirect reference cycle closed by a reference and returns each match once
 --SKIPIF--
 <?php if (!extension_loaded("jsonpath")) print "skip"; ?>
 --FILE--

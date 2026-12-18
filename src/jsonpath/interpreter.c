@@ -157,6 +157,7 @@ static void exec_recursive_descent(zval* arr_head, zval* arr_cur, struct ast_nod
   ZEND_HASH_FOREACH_END();
 }
 
+/* Linear scan, run only on reference edges: a hash set would slow every descent to speed up long reference chains */
 static bool is_ancestor(const HashTable* ht, const struct descent_frame* ancestors) {
   for (; ancestors != NULL; ancestors = ancestors->parent) {
     if (ancestors->ht == ht) {
