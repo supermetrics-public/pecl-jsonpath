@@ -163,6 +163,10 @@ $release->update($package);
     $files = iterable_column($itReg, 1);
 
     $newFiles = new CallbackFilterIterator($files, function ($path) use ($package): bool {
+        if (str_starts_with($path, 'fuzz/')) {
+            return false;
+        }
+
         $file = basename($path);
         $dirs = dirname($path) !== '.' ? explode('/', dirname($path)) : [];
         array_unshift($dirs, '/');
