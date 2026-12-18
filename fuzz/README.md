@@ -21,18 +21,24 @@ fuzz/build-fuzzer.sh ~/.cache/jsonpath-fuzz/php-8.6
 
 ```sh
 mkdir -p fuzz/out/corpus
-fuzz/out/fuzz_find -dict=fuzz/jsonpath.dict -timeout=10 -rss_limit_mb=2048 fuzz/out/corpus fuzz/corpus
+fuzz/out/fuzz_find -dict=fuzz/jsonpath.dict -timeout=10 -rss_limit_mb=2048 -artifact_prefix=fuzz/out/ \
+  fuzz/out/corpus fuzz/corpus
 ```
 
-Replay inputs (no fuzzing): `fuzz/out/fuzz_find fuzz/corpus/*` or `fuzz/out/fuzz_find crash-<sha1>`.
+Findings are written as `fuzz/out/crash-<sha1>` (or `leak-`, `timeout-`, `oom-`).
+
+Replay inputs (no fuzzing): `fuzz/out/fuzz_find -timeout=10 fuzz/corpus/*` or `fuzz/out/fuzz_find fuzz/out/crash-<sha1>`.
 
 ## CI
 
 `.github/workflows/fuzz.yml` replays `fuzz/corpus/` on pull requests and fuzzes nightly. Nightly output is never
 printed: on a finding, the job uploads `fuzz-findings.tar.gz.age`, encrypted to `fuzz/age-recipient.txt`.
 
+Decrypt outside the checkout, so findings can't be committed by accident:
+
 ```sh
-age -d -i <private-key-file> fuzz-findings.tar.gz.age | tar -xz
+mkdir -p ~/jsonpath-findings
+age -d -i <private-key-file> fuzz-findings.tar.gz.age | tar -xz -C ~/jsonpath-findings
 ```
 
 Findings may be security issues: handle them privately (GitHub security advisory), not in public issues or PRs.

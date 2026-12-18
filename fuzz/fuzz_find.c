@@ -53,12 +53,12 @@ int LLVMFuzzerInitialize(int* argc, char*** argv) {
   return 0;
 }
 
+/* Upper bound: a run of k dots lexes as k - 1 descents; dots inside literals are counted too */
 static size_t count_recursive_descents(const char* query, size_t len) {
   size_t count = 0;
   for (size_t i = 1; i < len; i++) {
     if (query[i - 1] == '.' && query[i] == '.') {
       count++;
-      i++;
     }
   }
   return count;
