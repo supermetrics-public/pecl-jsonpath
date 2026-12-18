@@ -141,6 +141,9 @@ static void exec_recursive_descent(zval* arr_head, zval* arr_cur, struct ast_nod
   }
 
   eval_ast(arr_head, arr_cur, tok, return_value);
+  if (EG(exception)) {
+    return;
+  }
 
   struct descent_frame frame = {ht, ancestors};
   zval* data;
