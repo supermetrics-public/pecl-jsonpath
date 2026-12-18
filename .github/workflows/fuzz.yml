@@ -1,0 +1,124 @@
+name: Fuzz
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - "jsonpath.c"
+      - "src/**"
+      - "fuzz/**"
+      - ".github/workflows/fuzz.yml"
+  pull_request:
+    paths:
+      - "jsonpath.c"
+      - "src/**"
+      - "fuzz/**"
+      - ".github/workflows/fuzz.yml"
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+    inputs:
+      duration:
+        description: "Fuzzing time in seconds"
+        type: number
+        default: 1200
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref_name }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+env:
+  PHP_VERSION: "8.6.1"
+  PHP_SHA256: "0f10e14e6ba8727db99623ec63f71db63f7057bb64553b6da5b6332673cb95dd"
+  PHP_PREFIX: ${{ github.workspace }}/../php-fuzz
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    name: Fuzz with libFuzzer, ASan and UBSan
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout jsonpath
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Restore instrumented PHP
+        id: php-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.PHP_PREFIX }}
+          key: php-fuzz-${{ env.PHP_VERSION }}-${{ hashFiles('fuzz/build-php.sh') }}
+
+      - name: Build instrumented PHP
+        if: steps.php-cache.outputs.cache-hit != 'true'
+        run: ./fuzz/build-php.sh "$PHP_VERSION" "$PHP_SHA256" "$PHP_PREFIX"
+
+      - name: Build fuzzer
+        run: ./fuzz/build-fuzzer.sh "$PHP_PREFIX"
+
+      - name: Replay seed corpus
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        run: ./fuzz/out/fuzz_find fuzz/corpus/*
+
+      # Fuzzing output stays off the public log: a finding may be an unfixed vulnerability.
+      - name: Restore fuzzing corpus
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: fuzz/out/corpus
+          key: fuzz-corpus-${{ github.run_id }}
+          restore-keys: fuzz-corpus-
+
+      - name: Fuzz
+        id: fuzz
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        env:
+          DURATION: ${{ inputs.duration || 1200 }}
+        run: |
+          mkdir -p fuzz/out/corpus fuzz/out/findings
+          status=0
+          ./fuzz/out/fuzz_find \
+            -dict=fuzz/jsonpath.dict \
+            -max_total_time="$DURATION" \
+            -timeout=10 \
+            -rss_limit_mb=2048 \
+            -artifact_prefix=fuzz/out/findings/ \
+            fuzz/out/corpus fuzz/corpus \
+            > fuzz/out/fuzz.log 2>&1 || status=$?
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          if (( status == 0 )); then
+            grep -E '^Done [0-9]+ runs' fuzz/out/fuzz.log || true
+          fi
+
+      - name: Save fuzzing corpus
+        if: always() && steps.fuzz.outcome == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: fuzz/out/corpus
+          key: fuzz-corpus-${{ github.run_id }}
+
+      - name: Encrypt findings
+        if: steps.fuzz.outputs.status != '' && steps.fuzz.outputs.status != '0'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends age
+          tar -czf - -C fuzz/out findings fuzz.log \
+            | age -R fuzz/age-recipient.txt > fuzz-findings.tar.gz.age
+          rm -rf fuzz/out/findings fuzz/out/fuzz.log
+
+      - name: Upload encrypted findings
+        if: steps.fuzz.outputs.status != '' && steps.fuzz.outputs.status != '0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-findings
+          path: fuzz-findings.tar.gz.age
+          retention-days: 14
+
+      - name: Report finding
+        if: steps.fuzz.outputs.status != '' && steps.fuzz.outputs.status != '0'
+        run: |
+          echo "::error::Fuzzer found an issue. Download fuzz-findings and decrypt it (see fuzz/README.md)."
+          exit 1
