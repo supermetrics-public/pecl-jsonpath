@@ -115,6 +115,12 @@ Applications that pass untrusted input as the query, or run regex filters over u
      <file name="002.phpt" role="test"/>
      <file name="003.phpt" role="test"/>
      <file name="004.phpt" role="test"/>
+     <file name="005.phpt" role="test"/>
+     <file name="006.phpt" role="test"/>
+     <file name="007.phpt" role="test"/>
+     <file name="008.phpt" role="test"/>
+     <file name="009.phpt" role="test"/>
+     <file name="010.phpt" role="test"/>
     </dir>
     <dir name="comparison_array_slice">
      <file name="001.phpt" role="test"/>
@@ -433,6 +439,11 @@ Applications that pass untrusted input as the query, or run regex filters over u
      <file name="014.phpt" role="test"/>
      <file name="015.phpt" role="test"/>
      <file name="016.phpt" role="test"/>
+     <file name="017.phpt" role="test"/>
+     <file name="018.phpt" role="test"/>
+     <file name="019.phpt" role="test"/>
+     <file name="020.phpt" role="test"/>
+     <file name="021.phpt" role="test"/>
     </dir>
     <dir name="references">
      <file name="001.phpt" role="test"/>
