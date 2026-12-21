@@ -19,67 +19,74 @@ struct descent_frame {
 static BOOL_OR_ERR evaluate_binary(zval* arr_head, zval* arr_cur, struct ast_node* tok);
 static BOOL_OR_ERR evaluate_expression(zval* arr_head, zval* arr_cur, struct ast_node* tok);
 static BOOL_OR_ERR evaluate_unary(zval* arr_head, zval* arr_cur, struct ast_node* tok);
-static bool break_if_result_found(zval* return_value);
-static bool should_stop_iteration(zval* return_value);
+static bool should_stop_iteration(struct eval_context* ctx);
 static BOOL_OR_ERR negate(BOOL_OR_ERR result);
 static bool can_check_inequality(zval* lhs, zval* rhs);
 static bool can_shortcut_binary_evaluation(struct ast_node* operator, zval * operand);
 static BOOL_OR_ERR compare_rgxp(zval* lh, zval* rh);
 static int compare(zval* lh, zval* rh);
-static void copy_result_or_continue(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval* return_value);
-static void exec_expression(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval* return_value);
-static void exec_index_filter(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval* return_value);
-static void exec_node_filter(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval* return_value);
-static void exec_recursive_descent(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval* return_value,
+static void copy_result_or_continue(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_context* ctx);
+static void exec_expression(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_context* ctx);
+static void exec_index_filter(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_context* ctx);
+static void exec_node_filter(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_context* ctx);
+static void exec_recursive_descent(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_context* ctx,
                                    const struct descent_frame* ancestors);
 static bool is_ancestor(const HashTable* ht, const struct descent_frame* ancestors);
 static bool is_stack_exhausted(void);
-static void exec_selector(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval* return_value);
-static void exec_slice(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval* return_value);
-static void exec_wildcard(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval* return_value);
+static void exec_selector(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_context* ctx);
+static void exec_slice(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_context* ctx);
+static void exec_wildcard(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_context* ctx);
 static zval* evaluate_primary(struct ast_node* src, zval* tmp_dest, zval* arr_head, zval* arr_cur);
 
-void eval_ast(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval* return_value) {
+void eval_ast(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_context* ctx) {
   if (tok == NULL) {
     return;
   }
 
   ZVAL_DEREF(arr_cur);
 
+  /* Userland callbacks (regex __toString) can replace reference-shared arrays. Keep this level's value alive and
+   * detached from the caller's reference target for the whole traversal. */
+  zval held;
+  ZVAL_COPY_DEREF(&held, arr_cur);
+  arr_cur = &held;
+
   switch (tok->type) {
     case AST_UNION_KEY:
-      exec_node_filter(arr_head, arr_cur, tok, return_value);
+      exec_node_filter(arr_head, arr_cur, tok, ctx);
       break;
     case AST_UNION_INDEX:
-      exec_index_filter(arr_head, arr_cur, tok, return_value);
+      exec_index_filter(arr_head, arr_cur, tok, ctx);
       break;
     case AST_UNION_SLICE:
-      exec_slice(arr_head, arr_cur, tok, return_value);
+      exec_slice(arr_head, arr_cur, tok, ctx);
       break;
     case AST_CUR_NODE:
     case AST_ROOT:
-      copy_result_or_continue(arr_head, arr_cur, tok, return_value);
+      copy_result_or_continue(arr_head, arr_cur, tok, ctx);
       break;
     case AST_RECURSE:
       tok = tok->next;
-      exec_recursive_descent(arr_head, arr_cur, tok, return_value, NULL);
+      exec_recursive_descent(arr_head, arr_cur, tok, ctx, NULL);
       break;
     case AST_SELECTOR:
-      exec_selector(arr_head, arr_cur, tok, return_value);
+      exec_selector(arr_head, arr_cur, tok, ctx);
       break;
     case AST_WILD_CARD:
-      exec_wildcard(arr_head, arr_cur, tok, return_value);
+      exec_wildcard(arr_head, arr_cur, tok, ctx);
       break;
     case AST_EXPR:
-      exec_expression(arr_head, arr_cur, tok, return_value);
+      exec_expression(arr_head, arr_cur, tok, ctx);
       break;
     default:
       assert(0);
       break;
   }
+
+  zval_ptr_dtor(&held);
 }
 
-static void exec_selector(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval* return_value) {
+static void exec_selector(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_context* ctx) {
   if (arr_cur == NULL || Z_TYPE_P(arr_cur) != IS_ARRAY) {
     return;
   }
@@ -95,11 +102,11 @@ static void exec_selector(zval* arr_head, zval* arr_cur, struct ast_node* tok, z
   }
 
   if (arr_cur != NULL) {
-    copy_result_or_continue(arr_head, arr_cur, tok, return_value);
+    copy_result_or_continue(arr_head, arr_cur, tok, ctx);
   }
 }
 
-static void exec_wildcard(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval* return_value) {
+static void exec_wildcard(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_context* ctx) {
   if (arr_cur == NULL || Z_TYPE_P(arr_cur) != IS_ARRAY) {
     return;
   }
@@ -107,15 +114,15 @@ static void exec_wildcard(zval* arr_head, zval* arr_cur, struct ast_node* tok, z
   zval* data;
 
   ZEND_HASH_FOREACH_VAL_IND(HASH_OF(arr_cur), data) {
-    copy_result_or_continue(arr_head, data, tok, return_value);
-    if (should_stop_iteration(return_value)) {
+    copy_result_or_continue(arr_head, data, tok, ctx);
+    if (should_stop_iteration(ctx)) {
       break;
     }
   }
   ZEND_HASH_FOREACH_END();
 }
 
-static void exec_recursive_descent(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval* return_value,
+static void exec_recursive_descent(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_context* ctx,
                                    const struct descent_frame* ancestors) {
   if (arr_cur == NULL) {
     return;
@@ -133,15 +140,22 @@ static void exec_recursive_descent(zval* arr_head, zval* arr_cur, struct ast_nod
     return;
   }
 
+  /* Retain the array so callbacks during eval_ast cannot replace or destroy the table being descended. */
+  zval held;
+  ZVAL_COPY_DEREF(&held, arr_cur);
+  arr_cur = &held;
+
   const HashTable* ht = Z_ARRVAL_P(arr_cur);
 
   /* PHP arrays can only form cycles through references */
   if (via_reference && is_ancestor(ht, ancestors)) {
+    zval_ptr_dtor(&held);
     return;
   }
 
-  eval_ast(arr_head, arr_cur, tok, return_value);
-  if (EG(exception)) {
+  eval_ast(arr_head, arr_cur, tok, ctx);
+  if (should_stop_iteration(ctx)) {
+    zval_ptr_dtor(&held);
     return;
   }
 
@@ -149,12 +163,14 @@ static void exec_recursive_descent(zval* arr_head, zval* arr_cur, struct ast_nod
   zval* data;
 
   ZEND_HASH_FOREACH_VAL_IND(HASH_OF(arr_cur), data) {
-    exec_recursive_descent(arr_head, data, tok, return_value, &frame);
-    if (EG(exception)) {
+    exec_recursive_descent(arr_head, data, tok, ctx, &frame);
+    if (should_stop_iteration(ctx)) {
       break;
     }
   }
   ZEND_HASH_FOREACH_END();
+
+  zval_ptr_dtor(&held);
 }
 
 /* Linear scan, run only on reference edges: a hash set would slow every descent to speed up long reference chains */
@@ -175,7 +191,7 @@ static bool is_stack_exhausted(void) {
 #endif
 }
 
-static void exec_node_filter(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval* return_value) {
+static void exec_node_filter(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_context* ctx) {
   if (arr_cur == NULL || Z_TYPE_P(arr_cur) != IS_ARRAY) {
     return;
   }
@@ -192,8 +208,8 @@ static void exec_node_filter(zval* arr_head, zval* arr_cur, struct ast_node* tok
       data = zend_hash_str_find(HASH_OF(arr_cur), Z_STRVAL_P(data), Z_STRLEN_P(data));
     }
     if (data != NULL) {
-      copy_result_or_continue(arr_head, data, tok, return_value);
-      if (should_stop_iteration(return_value)) {
+      copy_result_or_continue(arr_head, data, tok, ctx);
+      if (should_stop_iteration(ctx)) {
         break;
       }
     }
@@ -201,7 +217,7 @@ static void exec_node_filter(zval* arr_head, zval* arr_cur, struct ast_node* tok
   ZEND_HASH_FOREACH_END();
 }
 
-static void exec_index_filter(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval* return_value) {
+static void exec_index_filter(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_context* ctx) {
   if (arr_cur == NULL || Z_TYPE_P(arr_cur) != IS_ARRAY) {
     return;
   }
@@ -216,8 +232,8 @@ static void exec_index_filter(zval* arr_head, zval* arr_cur, struct ast_node* to
     }
     zval* data;
     if ((data = zend_hash_index_find(HASH_OF(arr_cur), index)) != NULL) {
-      copy_result_or_continue(arr_head, data, tok, return_value);
-      if (should_stop_iteration(return_value)) {
+      copy_result_or_continue(arr_head, data, tok, ctx);
+      if (should_stop_iteration(ctx)) {
         break;
       }
     }
@@ -235,7 +251,7 @@ static zend_long resolve_slice_bound(zend_long bound, zend_long data_length, zen
   return step > 0 ? clamp(resolved, 0, data_length) : clamp(resolved, -1, data_length - 1);
 }
 
-static void exec_slice(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval* return_value) {
+static void exec_slice(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_context* ctx) {
   if (arr_cur == NULL || Z_TYPE_P(arr_cur) != IS_ARRAY) {
     return;
   }
@@ -255,8 +271,8 @@ static void exec_slice(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval
   for (zend_long i = start; step > 0 ? i < end : i > end;) {
     zval* data = zend_hash_index_find(HASH_OF(arr_cur), i);
     if (data != NULL) {
-      copy_result_or_continue(arr_head, data, tok, return_value);
-      if (should_stop_iteration(return_value)) {
+      copy_result_or_continue(arr_head, data, tok, ctx);
+      if (should_stop_iteration(ctx)) {
         break;
       }
     }
@@ -268,7 +284,7 @@ static void exec_slice(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval
   }
 }
 
-static void exec_expression(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval* return_value) {
+static void exec_expression(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_context* ctx) {
   if (arr_cur == NULL || Z_TYPE_P(arr_cur) != IS_ARRAY) {
     return;
   }
@@ -276,15 +292,24 @@ static void exec_expression(zval* arr_head, zval* arr_cur, struct ast_node* tok,
   zval* data;
 
   ZEND_HASH_FOREACH_VAL_IND(HASH_OF(arr_cur), data) {
-    int res = evaluate_expression(arr_head, data, tok->data.d_expression.head);
-    if (res == BOOL_ERR) {
+    zval snap;
+    ZVAL_COPY_DEREF(&snap, data);
+
+    int res = evaluate_expression(arr_head, &snap, tok->data.d_expression.head);
+    if (res == BOOL_ERR || EG(exception)) {
+      zval_ptr_dtor(&snap);
       return;
     }
     if (res) {
-      copy_result_or_continue(arr_head, data, tok, return_value);
-      if (should_stop_iteration(return_value)) {
-        break;
-      }
+      copy_result_or_continue(arr_head, &snap, tok, ctx);
+    }
+    bool stop = should_stop_iteration(ctx);
+    zval_ptr_dtor(&snap);
+    if (EG(exception)) {
+      return;
+    }
+    if (stop || should_stop_iteration(ctx)) {
+      break;
     }
   }
   ZEND_HASH_FOREACH_END();
@@ -390,7 +415,7 @@ static zval* evaluate_primary(struct ast_node* src, zval* tmp_dest, zval* arr_he
       ZVAL_DOUBLE(tmp_dest, src->data.d_double.value);
       return tmp_dest;
     case AST_LITERAL:
-      ZVAL_NEW_STR(tmp_dest, src->data.d_literal.str);
+      ZVAL_STR_COPY(tmp_dest, src->data.d_literal.str);
       return tmp_dest;
     case AST_LONG:
       ZVAL_LONG(tmp_dest, src->data.d_long.value);
@@ -399,24 +424,27 @@ static zval* evaluate_primary(struct ast_node* src, zval* tmp_dest, zval* arr_he
       ZVAL_NULL(tmp_dest);
       return tmp_dest;
     case AST_ROOT:
-      ZVAL_INDIRECT(tmp_dest, NULL);
-      eval_ast(arr_head, arr_head, src, tmp_dest);
-      if (Z_INDIRECT_P(tmp_dest) == NULL) {
-        ZVAL_UNDEF(tmp_dest);
-        return tmp_dest;
-      }
-      return Z_INDIRECT_P(tmp_dest);
     case AST_CUR_NODE:
-    case AST_SELECTOR:
-      ZVAL_INDIRECT(tmp_dest, NULL);
-      eval_ast(arr_head, arr_cur, src, tmp_dest);
-      if (Z_INDIRECT_P(tmp_dest) == NULL) {
-        ZVAL_UNDEF(tmp_dest);
-        return tmp_dest;
+    case AST_SELECTOR: {
+      struct eval_context ctx = {.first_only = true};
+      eval_ast(arr_head, src->type == AST_ROOT ? arr_head : arr_cur, src, &ctx);
+      if (EG(exception)) {
+        if (ctx.has_first_result) {
+          zval_ptr_dtor(&ctx.first_result);
+        }
+        return NULL;
       }
-      return Z_INDIRECT_P(tmp_dest);
+
+      if (ctx.has_first_result) {
+        ZVAL_COPY_VALUE(tmp_dest, &ctx.first_result);
+      } else {
+        ZVAL_UNDEF(tmp_dest);
+      }
+      return tmp_dest;
+    }
     case AST_UNION_KEY:
       ZVAL_ARR(tmp_dest, src->data.d_list.ht);
+      GC_ADDREF(src->data.d_list.ht);
       return tmp_dest;
     default:
       throw_jsonpath_exception("Unsupported expression operand");
@@ -424,25 +452,25 @@ static zval* evaluate_primary(struct ast_node* src, zval* tmp_dest, zval* arr_he
   }
 }
 
-static bool break_if_result_found(zval* return_value) {
-  return Z_TYPE_P(return_value) == IS_INDIRECT && Z_INDIRECT_P(return_value) != NULL;
+static bool should_stop_iteration(struct eval_context* ctx) {
+  return EG(exception) || ctx->stop;
 }
 
-static bool should_stop_iteration(zval* return_value) {
-  return EG(exception) || break_if_result_found(return_value);
-}
-
-static void copy_result_or_continue(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval* return_value) {
+static void copy_result_or_continue(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_context* ctx) {
   if (tok->next == NULL) {
-    if (Z_TYPE_P(return_value) == IS_ARRAY) {
+    if (ctx->first_only) {
+      if (!ctx->has_first_result) {
+        ZVAL_COPY_DEREF(&ctx->first_result, arr_cur);
+        ctx->has_first_result = true;
+      }
+      ctx->stop = true;
+    } else {
       zval tmp;
       ZVAL_COPY_DEREF(&tmp, arr_cur);
-      add_next_index_zval(return_value, &tmp);
-    } else if (Z_TYPE_P(return_value) == IS_INDIRECT) {
-      ZVAL_INDIRECT(return_value, arr_cur);
+      add_next_index_zval(ctx->results, &tmp);
     }
   } else {
-    eval_ast(arr_head, arr_cur, tok->next, return_value);
+    eval_ast(arr_head, arr_cur, tok->next, ctx);
   }
 }
 
@@ -455,23 +483,29 @@ static BOOL_OR_ERR evaluate_expression(zval* arr_head, zval* arr_cur, struct ast
     return evaluate_unary(arr_head, arr_cur, tok);
   }
 
+  zval tmp;
+  ZVAL_UNDEF(&tmp);
+
   if (tok->type == AST_SELECTOR || tok->type == AST_CUR_NODE) {
-    zval tmp = {0};
     zval* res = evaluate_primary(tok, &tmp, arr_head, arr_cur);
-    RETURN_ERR_IF_NULL(res);
-    return Z_TYPE_P(res) != IS_UNDEF;
+    if (res == NULL) {
+      zval_ptr_dtor(&tmp);
+      return BOOL_ERR;
+    }
+    bool exists = Z_TYPE_P(res) != IS_UNDEF;
+    zval_ptr_dtor(&tmp);
+    return EG(exception) ? BOOL_ERR : exists;
   }
 
-  zval tmp = {0};
   zval* val = evaluate_primary(tok->data.d_unary.right, &tmp, arr_head, arr_cur);
-
-  RETURN_ERR_IF_NULL(val);
-
-  if (Z_TYPE_P(val) == IS_FALSE) {
-    return true;
+  if (val == NULL) {
+    zval_ptr_dtor(&tmp);
+    return BOOL_ERR;
   }
 
-  return false;
+  bool result = Z_TYPE_P(val) == IS_FALSE;
+  zval_ptr_dtor(&tmp);
+  return EG(exception) ? BOOL_ERR : result;
 }
 
 static BOOL_OR_ERR negate(BOOL_OR_ERR result) {
@@ -479,7 +513,8 @@ static BOOL_OR_ERR negate(BOOL_OR_ERR result) {
 }
 
 static BOOL_OR_ERR evaluate_unary(zval* arr_head, zval* arr_cur, struct ast_node* tok) {
-  zval tmp = {0};
+  zval tmp;
+  ZVAL_UNDEF(&tmp);
 
   if (is_unary(tok->data.d_unary.right->type)) {
     return negate(evaluate_unary(arr_head, arr_cur, tok->data.d_unary.right));
@@ -488,19 +523,24 @@ static BOOL_OR_ERR evaluate_unary(zval* arr_head, zval* arr_cur, struct ast_node
   } else if (tok->data.d_unary.right->type == AST_SELECTOR || tok->data.d_unary.right->type == AST_CUR_NODE) {
     /* ?(!@.selector) */
     zval* res = evaluate_primary(tok->data.d_unary.right, &tmp, arr_head, arr_cur);
-    RETURN_ERR_IF_NULL(res);
-    return Z_TYPE_P(res) == IS_UNDEF;
+    if (res == NULL) {
+      zval_ptr_dtor(&tmp);
+      return BOOL_ERR;
+    }
+    bool result = Z_TYPE_P(res) == IS_UNDEF;
+    zval_ptr_dtor(&tmp);
+    return EG(exception) ? BOOL_ERR : result;
   }
 
   zval* val = evaluate_primary(tok->data.d_unary.right, &tmp, arr_head, arr_cur);
-
-  RETURN_ERR_IF_NULL(val);
-
-  if (Z_TYPE_P(val) == IS_FALSE) {
-    return true;
+  if (val == NULL) {
+    zval_ptr_dtor(&tmp);
+    return BOOL_ERR;
   }
 
-  return false;
+  bool result = Z_TYPE_P(val) == IS_FALSE;
+  zval_ptr_dtor(&tmp);
+  return EG(exception) ? BOOL_ERR : result;
 }
 
 static bool is_logical_node(struct ast_node* tok) {
@@ -526,6 +566,11 @@ zval* evaluate_operand(zval* arr_head, zval* arr_cur, struct ast_node* tok, stru
       return NULL;
     }
     bool exists = Z_TYPE_P(tmp) != IS_UNDEF;
+    zval_ptr_dtor(tmp);
+    ZVAL_UNDEF(tmp_val);
+    if (EG(exception)) {
+      return NULL;
+    }
     ZVAL_BOOL(tmp_val, exists);
     return tmp_val;
   }
@@ -540,51 +585,71 @@ static bool can_shortcut_binary_evaluation(struct ast_node* operator, zval * ope
 }
 
 static BOOL_OR_ERR evaluate_binary(zval* arr_head, zval* arr_cur, struct ast_node* tok) {
-  /* use stack-allocated zvals in order to avoid malloc, if possible */
-  zval tmp_lh = {0}, tmp_rh = {0};
+  zval tmp_lh, tmp_rh;
+  ZVAL_UNDEF(&tmp_lh);
+  ZVAL_UNDEF(&tmp_rh);
   struct ast_node *lh_operand = tok->data.d_binary.left, *rh_operand = tok->data.d_binary.right;
+  int result = BOOL_ERR;
 
+  /* Each operand is an owned value, so evaluating the other side (which can run __toString()) cannot change it. */
   zval* val_lh = evaluate_operand(arr_head, arr_cur, tok, lh_operand, &tmp_lh);
-
-  RETURN_ERR_IF_NULL(val_lh);
+  if (val_lh == NULL) {
+    goto cleanup;
+  }
 
   if (can_shortcut_binary_evaluation(tok, val_lh)) {
-    return false;
+    result = false;
+    goto cleanup;
   }
 
   zval* val_rh = evaluate_operand(arr_head, arr_cur, tok, rh_operand, &tmp_rh);
-
   if (val_rh == NULL) {
-    return BOOL_ERR;
+    goto cleanup;
   }
 
   if (can_shortcut_binary_evaluation(tok, val_rh)) {
-    return false;
+    result = false;
+    goto cleanup;
   }
 
   switch (tok->type) {
     case AST_EQ:
-      return fast_is_identical_function(val_lh, val_rh);
+      result = fast_is_identical_function(val_lh, val_rh);
+      break;
     case AST_NE:
-      return !fast_is_identical_function(val_lh, val_rh);
+      result = !fast_is_identical_function(val_lh, val_rh);
+      break;
     case AST_LT:
-      return can_check_inequality(val_lh, val_rh) && compare(val_lh, val_rh) < 0;
+      result = can_check_inequality(val_lh, val_rh) && compare(val_lh, val_rh) < 0;
+      break;
     case AST_LTE:
-      return can_check_inequality(val_lh, val_rh) && compare(val_lh, val_rh) <= 0;
+      result = can_check_inequality(val_lh, val_rh) && compare(val_lh, val_rh) <= 0;
+      break;
     case AST_OR:
-      return (Z_TYPE_P(val_lh) == IS_TRUE) || (Z_TYPE_P(val_rh) == IS_TRUE);
+      result = (Z_TYPE_P(val_lh) == IS_TRUE) || (Z_TYPE_P(val_rh) == IS_TRUE);
+      break;
     case AST_AND:
-      return (Z_TYPE_P(val_lh) == IS_TRUE) && (Z_TYPE_P(val_rh) == IS_TRUE);
+      result = (Z_TYPE_P(val_lh) == IS_TRUE) && (Z_TYPE_P(val_rh) == IS_TRUE);
+      break;
     case AST_GT:
-      return can_check_inequality(val_lh, val_rh) && compare(val_lh, val_rh) > 0;
+      result = can_check_inequality(val_lh, val_rh) && compare(val_lh, val_rh) > 0;
+      break;
     case AST_GTE:
-      return can_check_inequality(val_lh, val_rh) && compare(val_lh, val_rh) >= 0;
+      result = can_check_inequality(val_lh, val_rh) && compare(val_lh, val_rh) >= 0;
+      break;
     case AST_RGXP:
-      return compare_rgxp(val_lh, val_rh);
+      result = compare_rgxp(val_lh, val_rh);
+      break;
     default:
       assert(0);
-      return false;
+      result = false;
+      break;
   }
+
+cleanup:
+  zval_ptr_dtor(&tmp_lh);
+  zval_ptr_dtor(&tmp_rh);
+  return EG(exception) ? BOOL_ERR : result;
 }
 
 /* Determine if two zvals can be checked for inequality (>, <, >=, <=) */

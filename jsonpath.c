@@ -87,8 +87,9 @@ PHP_METHOD(JsonPath_JsonPath, find) {
   /* execute the JSON-path query instructions against the search target (PHP object/array) */
 
   array_init(return_value);
+  struct eval_context ctx = {.results = return_value, .first_only = false, .stop = false};
 
-  eval_ast(search_target, search_target, head, return_value);
+  eval_ast(search_target, search_target, head, &ctx);
 
   free_php_objects(&pool);
 
