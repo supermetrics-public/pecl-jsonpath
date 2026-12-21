@@ -38,10 +38,10 @@ foreach ($queries as $query) {
 $[?(@.v == TRUE)]: 1
 $[?(@.v == False)]: 1
 $[?(@.v == NULL)]: 1
-$[?(@.v == trueX)]: Expected `true` or `false` for boolean token
-$[?(@.v == falseZ)]: Expected `true` or `false` for boolean token
-$[?(@.v == t)]: Expected `true` or `false` for boolean token
-$[?(@.v == true-1)]: Expected `true` or `false` for boolean token
-$[?(@.v == nullfoo)]: Expected `null` for null token
-$[?(@.v == null_x)]: Expected `null` for null token
-$[?(@.v == nope)]: Expected `null` for null token
+$[?(@.v == trueX)]: Expected `true` or `false`, got `trueX` at position 11
+$[?(@.v == falseZ)]: Expected `true` or `false`, got `falseZ` at position 11
+$[?(@.v == t)]: Expected `true` or `false`, got `t` at position 11
+$[?(@.v == true-1)]: Expected `true` or `false`, got `true-1` at position 11
+$[?(@.v == nullfoo)]: Expected `null`, got `nullfoo` at position 11
+$[?(@.v == null_x)]: Expected `null`, got `null_x` at position 11
+$[?(@.v == nope)]: Expected `null`, got `nope` at position 11

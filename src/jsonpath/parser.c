@@ -550,7 +550,7 @@ static struct ast_node* parse_primary(PARSER_PARAMS) {
     } else if (CUR_TOKEN_LEN() == 5 && zend_binary_strcasecmp(CUR_TOKEN_LITERAL(), 5, "false", 5) == 0) {
       ret->data.d_literal.value_bool = false;
     } else {
-      throw_jsonpath_exception("Expected `true` or `false` for boolean token");
+      throw_jsonpath_exception("Expected `true` or `false`, got " CUR_TOKEN_FMT, CUR_TOKEN_ARGS());
       return NULL;
     }
     CONSUME_TOKEN();
@@ -559,7 +559,7 @@ static struct ast_node* parse_primary(PARSER_PARAMS) {
 
   if (CUR_TOKEN() == LEX_LITERAL_NULL) {
     if (CUR_TOKEN_LEN() != 4 || zend_binary_strcasecmp(CUR_TOKEN_LITERAL(), 4, "null", 4) != 0) {
-      throw_jsonpath_exception("Expected `null` for null token");
+      throw_jsonpath_exception("Expected `null`, got " CUR_TOKEN_FMT, CUR_TOKEN_ARGS());
       return NULL;
     }
 
