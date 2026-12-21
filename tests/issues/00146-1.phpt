@@ -16,7 +16,7 @@ $jsonPath = new \JsonPath\JsonPath();
 print_r($jsonPath->find($obj, "$..['val'2]"));
 ?>
 --EXPECTF--
-Fatal error: Uncaught JsonPath\JsonPathException: Expected comma `,` separator, got LEX_LITERAL_NUMERIC in union filter in %s
+Fatal error: Uncaught JsonPath\JsonPathException: Expected comma `,` separator, got `2` at position 9 in union filter in %s
 Stack trace:
 %s
 %s

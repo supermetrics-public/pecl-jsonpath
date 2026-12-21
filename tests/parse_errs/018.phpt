@@ -9,7 +9,7 @@ $jsonPath = new \JsonPath\JsonPath();
 
 $jsonPath->find([1, 2, 3, 4, 5], '$[:1 2]');
 --EXPECTF--
-Fatal error: Uncaught JsonPath\JsonPathException: Expected slice separator `:`, got LEX_LITERAL_NUMERIC in slice union filter in %s
+Fatal error: Uncaught JsonPath\JsonPathException: Expected slice separator `:`, got `2` at position 5 in slice union filter in %s
 Stack trace:
 %s
 %s

@@ -16,6 +16,10 @@
 #define GET_NODE(type) get_node_from_pool(pool, type)
 #define GET_BINARY_NODE(type, left, right) get_binary_node_from_pool(pool, type, left, right)
 #define PARSER_ARGS lex_tok, lex_idx, lex_tok_count, pool
+/* Format and arguments describing the current token in error messages */
+#define CUR_TOKEN_FMT "`%.*s` at position %d"
+#define CUR_TOKEN_ARGS() token_text_len(&lex_tok[CUR_POS()]), token_text(&lex_tok[CUR_POS()]), lex_tok[CUR_POS()].pos
+
 #define PARSER_PARAMS struct jpath_token lex_tok[], int *lex_idx, int lex_tok_count, struct node_pool *pool
 #define RETURN_IF_NULL(param) \
   if (param == NULL) return NULL
@@ -131,7 +135,7 @@ static struct ast_node* parse_union_filter_index(PARSER_PARAMS) {
       }
       ht_append_long(ret->data.d_list.ht, idx);
     } else {
-      throw_jsonpath_exception("Expected integer, got %s in index union filter", LEX_STR[CUR_TOKEN()]);
+      throw_jsonpath_exception("Expected integer, got " CUR_TOKEN_FMT " in index union filter", CUR_TOKEN_ARGS());
       return NULL;
     }
 
@@ -142,7 +146,8 @@ static struct ast_node* parse_union_filter_index(PARSER_PARAMS) {
     CONSUME_TOKEN();
 
     if (CUR_TOKEN() != LEX_CHILD_SEP) {
-      throw_jsonpath_exception("Expected comma `,` separator, got %s in index union filter", LEX_STR[CUR_TOKEN()]);
+      throw_jsonpath_exception("Expected comma `,` separator, got " CUR_TOKEN_FMT " in index union filter",
+                               CUR_TOKEN_ARGS());
       return NULL;
     }
 
@@ -169,7 +174,7 @@ static struct ast_node* parse_union_filter_key(PARSER_PARAMS) {
         ht_append_string(ret->data.d_list.ht, CUR_TOKEN_LITERAL(), CUR_TOKEN_LEN());
       }
     } else {
-      throw_jsonpath_exception("Expected string literal, got %s in key union filter", LEX_STR[CUR_TOKEN()]);
+      throw_jsonpath_exception("Expected string literal, got " CUR_TOKEN_FMT " in key union filter", CUR_TOKEN_ARGS());
       return NULL;
     }
 
@@ -180,7 +185,7 @@ static struct ast_node* parse_union_filter_key(PARSER_PARAMS) {
     CONSUME_TOKEN();
 
     if (CUR_TOKEN() != LEX_CHILD_SEP) {
-      throw_jsonpath_exception("Expected comma `,` separator, got %s in union filter", LEX_STR[CUR_TOKEN()]);
+      throw_jsonpath_exception("Expected comma `,` separator, got " CUR_TOKEN_FMT " in union filter", CUR_TOKEN_ARGS());
       return NULL;
     }
 
@@ -221,7 +226,8 @@ static struct ast_node* parse_union_filter_slice(PARSER_PARAMS) {
   while (HAS_TOKEN()) {
     if (CUR_TOKEN() == LEX_LITERAL_NUMERIC) {
       if (part_has_value) {
-        throw_jsonpath_exception("Expected slice separator `:`, got %s in slice union filter", LEX_STR[CUR_TOKEN()]);
+        throw_jsonpath_exception("Expected slice separator `:`, got " CUR_TOKEN_FMT " in slice union filter",
+                                 CUR_TOKEN_ARGS());
         return NULL;
       }
 
@@ -236,12 +242,13 @@ static struct ast_node* parse_union_filter_slice(PARSER_PARAMS) {
       part++;
       part_has_value = false;
       if (part >= SLICE_PART_COUNT) {
-        throw_jsonpath_exception("Too many slice separators `:` in slice union filter");
+        throw_jsonpath_exception("Too many slice separators `:` at position %d in slice union filter",
+                                 lex_tok[CUR_POS()].pos);
         return NULL;
       }
     } else {
-      throw_jsonpath_exception("Expected slice separator `:` or integer, got %s in slice union filter",
-                               LEX_STR[CUR_TOKEN()]);
+      throw_jsonpath_exception("Expected slice separator `:` or integer, got " CUR_TOKEN_FMT " in slice union filter",
+                               CUR_TOKEN_ARGS());
       return NULL;
     }
 

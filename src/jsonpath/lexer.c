@@ -48,6 +48,23 @@ const char* LEX_STR[] = {
     "LEX_WILD_CARD",         /* * */
 };
 
+const char* token_text(const struct jpath_token* tok) {
+  return tok->src;
+}
+
+int token_text_len(const struct jpath_token* tok) {
+  /* The scanner leaves the second dot of `..` for the next token */
+  if (tok->type == LEX_DEEP_SCAN) {
+    return 2;
+  }
+
+  int len = tok->src_len;
+  while (len > 0 && tok->src[len - 1] == ' ') {
+    len--;
+  }
+  return len;
+}
+
 bool scan(char** p, struct jpath_token* token, char* json_path) {
   token->len = 0;
   token->type = LEX_NOT_FOUND;
