@@ -5,8 +5,6 @@
 #include "lexer.h"
 
 #define BOOL_ERR -1
-#define RETURN_ERR_IF_NULL(val) \
-  if (val == NULL) return -1
 #define RETURN_NULL_IF_ERR(val) \
   if (val < 0) return NULL
 #define BOOL_OR_ERR int
@@ -303,12 +301,11 @@ static void exec_expression(zval* arr_head, zval* arr_cur, struct ast_node* tok,
     if (res) {
       copy_result_or_continue(arr_head, &snap, tok, ctx);
     }
-    bool stop = should_stop_iteration(ctx);
     zval_ptr_dtor(&snap);
-    if (EG(exception)) {
-      return;
-    }
-    if (stop || should_stop_iteration(ctx)) {
+    if (should_stop_iteration(ctx)) {
+      if (EG(exception)) {
+        return;
+      }
       break;
     }
   }

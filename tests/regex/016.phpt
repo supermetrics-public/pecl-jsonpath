@@ -62,12 +62,17 @@ $nested = [
 $result = (new \JsonPath\JsonPath())->find($nested, '$[?(@..x =~ /match/)]');
 echo "early-stop: ", count($result), ":", $result[0]["key"][0]["x"] ?? "missing", "\n";
 
+$rootPattern = "/match/";
 $root = [
-    "pattern" => "/match/",
-    "rows" => [["a" => new Replacing(function () {})]],
+    "pattern" => &$rootPattern,
+    "rows" => [
+        ["a" => new Replacing(function () use (&$rootPattern) {
+            $rootPattern = "/nomatch/";
+        })],
+    ],
 ];
 $result = (new \JsonPath\JsonPath())->find($root, '$.rows[?(@.a =~ $.pattern)]');
-echo "root: ", count($result), "\n";
+echo "root: ", count($result), ":", $rootPattern, "\n";
 
 class ThrowingDestructor
 {
@@ -103,5 +108,5 @@ or: 1:1
 not: 1:1
 rehash: 1:Rehashing
 early-stop: 1:match
-root: 1
+root: 1:/nomatch/
 destructor: destructor failed:1
