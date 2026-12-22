@@ -26,6 +26,22 @@ zend_class_entry* jsonpath_exception_ce;
 #define LEX_TOK_ARR_LEN 64
 #define JSONPATH_DEFAULT_MAX_TRAVERSAL_WORK 10000000
 
+ZEND_BEGIN_MODULE_GLOBALS(jsonpath)
+zend_long max_traversal_work;
+ZEND_END_MODULE_GLOBALS(jsonpath)
+
+ZEND_DECLARE_MODULE_GLOBALS(jsonpath)
+#define JSONPATH_G(v) ZEND_MODULE_GLOBALS_ACCESSOR(jsonpath, v)
+
+PHP_INI_BEGIN()
+STD_PHP_INI_ENTRY("jsonpath.max_traversal_work", "10000000", PHP_INI_ALL, OnUpdateLongGEZero, max_traversal_work,
+                  zend_jsonpath_globals, jsonpath_globals)
+PHP_INI_END()
+
+static PHP_GINIT_FUNCTION(jsonpath) {
+  jsonpath_globals->max_traversal_work = JSONPATH_DEFAULT_MAX_TRAVERSAL_WORK;
+}
+
 PHP_METHOD(JsonPath_JsonPath, find) {
   char* j_path;
   size_t j_path_len;
@@ -88,7 +104,7 @@ PHP_METHOD(JsonPath_JsonPath, find) {
   /* execute the JSON-path query instructions against the search target (PHP object/array) */
 
   array_init(return_value);
-  struct eval_budget budget = {.work = 0, .limit = JSONPATH_DEFAULT_MAX_TRAVERSAL_WORK};
+  struct eval_budget budget = {.work = 0, .limit = JSONPATH_G(max_traversal_work)};
   struct eval_context ctx = {.results = return_value, .first_only = false, .stop = false, .budget = &budget};
 
   eval_ast(search_target, search_target, head, &ctx);
@@ -155,6 +171,8 @@ void print_lex_tokens(struct jpath_token lex_tok[], int lex_tok_count, const cha
 /* {{{ PHP_MINIT_FUNCTION
  */
 PHP_MINIT_FUNCTION(jsonpath) {
+  REGISTER_INI_ENTRIES();
+
   jsonpath_ce = register_class_JsonPath_JsonPath();
 
   jsonpath_exception_ce = register_class_JsonPath_JsonPathException(spl_ce_RuntimeException);
@@ -166,6 +184,8 @@ PHP_MINIT_FUNCTION(jsonpath) {
 /* {{{ PHP_MSHUTDOWN_FUNCTION
  */
 PHP_MSHUTDOWN_FUNCTION(jsonpath) {
+  UNREGISTER_INI_ENTRIES();
+
   return SUCCESS;
 }
 /* }}} */
@@ -184,6 +204,7 @@ PHP_MINFO_FUNCTION(jsonpath) {
   php_info_print_table_row(2, "jsonpath support", "enabled");
   php_info_print_table_row(2, "jsonpath version", PHP_JSONPATH_VERSION);
   php_info_print_table_end();
+  DISPLAY_INI_ENTRIES();
 }
 /* }}} */
 
@@ -199,16 +220,20 @@ const zend_function_entry jsonpath_functions[] = {
 /* {{{ jsonpath_module_entry
  */
 zend_module_entry jsonpath_module_entry = {
-    STANDARD_MODULE_HEADER,    /**/
-    "jsonpath",                /**/
-    jsonpath_functions,        /**/
-    PHP_MINIT(jsonpath),       /**/
-    PHP_MSHUTDOWN(jsonpath),   /**/
-    PHP_RINIT(jsonpath),       /**/
-    NULL,                      /* nothing to do at request end */
-    PHP_MINFO(jsonpath),       /**/
-    PHP_JSONPATH_VERSION,      /**/
-    STANDARD_MODULE_PROPERTIES /**/
+    STANDARD_MODULE_HEADER,        /**/
+    "jsonpath",                    /**/
+    jsonpath_functions,            /**/
+    PHP_MINIT(jsonpath),           /**/
+    PHP_MSHUTDOWN(jsonpath),       /**/
+    PHP_RINIT(jsonpath),           /**/
+    NULL,                          /* nothing to do at request end */
+    PHP_MINFO(jsonpath),           /**/
+    PHP_JSONPATH_VERSION,          /**/
+    ZEND_MODULE_GLOBALS(jsonpath), /**/
+    PHP_GINIT(jsonpath),           /**/
+    NULL,                          /* globals dtor */
+    NULL,                          /* post deactivate */
+    STANDARD_MODULE_PROPERTIES_EX  /**/
 };
 /* }}} */
 

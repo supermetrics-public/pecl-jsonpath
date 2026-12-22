@@ -391,6 +391,7 @@ Applications that pass untrusted input as the query, or run regex filters over u
      <file name="001.phpt" role="test"/>
      <file name="002.phpt" role="test"/>
      <file name="003.phpt" role="test"/>
+     <file name="004.phpt" role="test"/>
     </dir>
     <dir name="isset">
      <file name="001.phpt" role="test"/>

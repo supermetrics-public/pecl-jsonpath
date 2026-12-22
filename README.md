@@ -86,6 +86,39 @@ try {
 }
 ```
 
+## Configuration
+
+### `jsonpath.max_traversal_work`
+
+Maximum amount of traversal work allowed for a single `find()` call.
+
+- Default: `10000000`
+- Changeable: `PHP_INI_ALL`
+- `0` disables the limit
+
+Traversal work includes recursive descent, wildcard/filter/slice/union loops, and recursive array
+equality comparisons. The limit prevents pathological queries such as exponentially expanding
+shared arrays from consuming unbounded CPU. When the limit is exceeded, `find()` throws a
+`JsonPathException` with the message `Traversal exceeded maximum work`.
+
+The value is read at the start of each `find()` call, so changing it during a callback does not
+affect the current call.
+
+Set it in `php.ini` or an extension-specific ini file:
+
+```ini
+jsonpath.max_traversal_work=10000000
+```
+
+Or change it at runtime:
+
+```php
+ini_set('jsonpath.max_traversal_work', '20000000');
+```
+
+Raise the limit for large trusted datasets, or lower it when processing untrusted input. Setting it
+to `0` removes the safety limit and should only be used for trusted data.
+
 ## Examples
 
 ```php
