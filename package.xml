@@ -342,6 +342,7 @@ Applications that pass untrusted input as the query, or run regex filters over u
      <file name="073.phpt" role="test"/>
      <file name="074.phpt" role="test"/>
      <file name="075.phpt" role="test"/>
+     <file name="076.phpt" role="test"/>
     </dir>
     <dir name="comparison_misc">
      <file name="001.phpt" role="test"/>

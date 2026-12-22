@@ -14,7 +14,15 @@ struct descent_frame {
   const struct descent_frame* parent;
 };
 
+struct compare_state {
+  HashTable pairs;
+  bool initialized;
+};
+
 static bool consume_traversal_work(struct eval_budget* budget);
+static BOOL_OR_ERR identical_values(zval* left, zval* right, struct eval_budget* budget);
+static BOOL_OR_ERR identical_values_internal(zval* left, zval* right, struct eval_budget* budget,
+                                             struct compare_state* state);
 static BOOL_OR_ERR evaluate_binary(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_budget* budget);
 static BOOL_OR_ERR evaluate_expression(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_budget* budget);
 static BOOL_OR_ERR evaluate_unary(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_budget* budget);
@@ -135,6 +143,133 @@ static bool consume_traversal_work(struct eval_budget* budget) {
   }
   budget->work++;
   return true;
+}
+
+static zend_string* compare_pair_key(HashTable* left, HashTable* right) {
+  zend_ulong left_key = (zend_ulong)(uintptr_t)left;
+  zend_ulong right_key = (zend_ulong)(uintptr_t)right;
+  if (left_key > right_key) {
+    zend_ulong tmp = left_key;
+    left_key = right_key;
+    right_key = tmp;
+  }
+  char key_data[2 * sizeof(zend_ulong)];
+  memcpy(key_data, &left_key, sizeof(left_key));
+  memcpy(key_data + sizeof(left_key), &right_key, sizeof(right_key));
+  return zend_string_init(key_data, sizeof(key_data), 0);
+}
+
+static BOOL_OR_ERR identical_arrays(HashTable* left, HashTable* right, struct eval_budget* budget, bool via_reference,
+                                    struct compare_state* state) {
+  if (left == right) {
+    return 1;
+  }
+  if (zend_hash_num_elements(left) != zend_hash_num_elements(right)) {
+    return 0;
+  }
+  if (is_stack_exhausted()) {
+    throw_jsonpath_exception("Maximum nesting depth exceeded while comparing arrays");
+    return BOOL_ERR;
+  }
+
+  zend_string* pair_key = NULL;
+  bool registered = false;
+  if (via_reference) {
+    if (!consume_traversal_work(budget)) {
+      return BOOL_ERR;
+    }
+    if (!state->initialized) {
+      zend_hash_init(&state->pairs, 8, NULL, NULL, 0);
+      state->initialized = true;
+    }
+    pair_key = compare_pair_key(left, right);
+    if (zend_hash_exists(&state->pairs, pair_key)) {
+      zend_string_release(pair_key);
+      throw_jsonpath_exception("Nesting level too deep while comparing arrays");
+      return BOOL_ERR;
+    }
+    zend_hash_add_empty_element(&state->pairs, pair_key);
+    registered = true;
+  }
+
+  int result = 1;
+  HashPosition pos_left, pos_right;
+  zend_hash_internal_pointer_reset_ex(left, &pos_left);
+  zend_hash_internal_pointer_reset_ex(right, &pos_right);
+
+  for (;;) {
+    zval* val_left = zend_hash_get_current_data_ex(left, &pos_left);
+    zval* val_right = zend_hash_get_current_data_ex(right, &pos_right);
+    if (val_left == NULL || val_right == NULL) {
+      result = val_left == NULL && val_right == NULL;
+      break;
+    }
+    if (!consume_traversal_work(budget)) {
+      result = BOOL_ERR;
+      break;
+    }
+
+    zend_string *key_left = NULL, *key_right = NULL;
+    zend_ulong idx_left = 0, idx_right = 0;
+    int type_left = zend_hash_get_current_key_ex(left, &key_left, &idx_left, &pos_left);
+    int type_right = zend_hash_get_current_key_ex(right, &key_right, &idx_right, &pos_right);
+    if (type_left != type_right) {
+      result = 0;
+      break;
+    }
+    if (type_left == HASH_KEY_IS_STRING) {
+      if (!zend_string_equals(key_left, key_right)) {
+        result = 0;
+        break;
+      }
+    } else if (type_left == HASH_KEY_IS_LONG) {
+      if (idx_left != idx_right) {
+        result = 0;
+        break;
+      }
+    } else {
+      result = 0;
+      break;
+    }
+
+    int equal = identical_values_internal(val_left, val_right, budget, state);
+    if (equal != 1) {
+      result = equal;
+      break;
+    }
+
+    zend_hash_move_forward_ex(left, &pos_left);
+    zend_hash_move_forward_ex(right, &pos_right);
+  }
+
+  if (registered) {
+    zend_hash_del(&state->pairs, pair_key);
+    zend_string_release(pair_key);
+  }
+  return result;
+}
+
+static BOOL_OR_ERR identical_values_internal(zval* left, zval* right, struct eval_budget* budget,
+                                             struct compare_state* state) {
+  bool via_reference = Z_ISREF_P(left) || Z_ISREF_P(right);
+  ZVAL_DEREF(left);
+  ZVAL_DEREF(right);
+  if (Z_TYPE_P(left) != Z_TYPE_P(right)) {
+    return 0;
+  }
+  if (Z_TYPE_P(left) == IS_ARRAY) {
+    return identical_arrays(Z_ARRVAL_P(left), Z_ARRVAL_P(right), budget, via_reference, state);
+  }
+  return fast_is_identical_function(left, right);
+}
+
+static BOOL_OR_ERR identical_values(zval* left, zval* right, struct eval_budget* budget) {
+  struct compare_state state = {0};
+  int result = identical_values_internal(left, right, budget, &state);
+  if (state.initialized) {
+    zend_hash_destroy(&state.pairs);
+  }
+  return result;
 }
 
 static void exec_recursive_descent(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_context* ctx,
@@ -648,11 +783,13 @@ static BOOL_OR_ERR evaluate_binary(zval* arr_head, zval* arr_cur, struct ast_nod
 
   switch (tok->type) {
     case AST_EQ:
-      result = fast_is_identical_function(val_lh, val_rh);
+      result = identical_values(val_lh, val_rh, budget);
       break;
-    case AST_NE:
-      result = !fast_is_identical_function(val_lh, val_rh);
+    case AST_NE: {
+      int equal = identical_values(val_lh, val_rh, budget);
+      result = equal < 0 ? BOOL_ERR : !equal;
       break;
+    }
     case AST_LT:
       result = can_check_inequality(val_lh, val_rh) && compare(val_lh, val_rh) < 0;
       break;
