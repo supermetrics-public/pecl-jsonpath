@@ -16,10 +16,10 @@
   <email/>
   <active>yes</active>
  </lead>
- <date>2026-12-18</date>
+ <date>2026-12-22</date>
  <version>
-  <release>5.0.2</release>
-  <api>5.0.0</api>
+  <release>6.0.0</release>
+  <api>6.0.0</api>
  </version>
  <stability>
   <release>stable</release>
@@ -28,36 +28,32 @@
  <license uri="https://www.php.net/license/3_01.txt">PHP License</license>
  <notes>
 ## Security
-- Fixed an uninitialized stack read when parsing a truncated filter expression, for example `$[?(@.a ==` ([GHSA-2f4f-h83r-x285](https://github.com/supermetrics-public/pecl-jsonpath/security/advisories/GHSA-2f4f-h83r-x285)).
-- Fixed regex filters (`=~`) reading an uninitialized value when PCRE matching fails, for example when `pcre.backtrack_limit` is reached, which made matches unpredictable. A matching error now throws `JsonPathException` ([GHSA-hqwc-29hm-v88r](https://github.com/supermetrics-public/pecl-jsonpath/security/advisories/GHSA-hqwc-29hm-v88r)).
-- Fixed a crash when the right-hand side of `=~` isn't a string, for example `=~ true`, or `=~ @.field` where the field holds a number or an array. It now throws `JsonPathException` ([GHSA-6xv6-cqj4-hv35](https://github.com/supermetrics-public/pecl-jsonpath/security/advisories/GHSA-6xv6-cqj4-hv35)).
+- Fixed a use-after-free when a regex filter (`=~`) converts an object with `__toString()`. The callback could invalidate arrays while the interpreter was traversing them, producing incorrect results, crashes, or memory corruption ([GHSA-3hcp-j24x-85hm](https://github.com/supermetrics-public/pecl-jsonpath/security/advisories/GHSA-3hcp-j24x-85hm)).
+- Added a per-`find()` traversal work budget to prevent exponential CPU use from shared arrays and amplified queries. The limit is configurable with the new `jsonpath.max_traversal_work` INI setting (default `10000000`; `0` disables the limit).
 
-Applications that pass untrusted input as the query, or run regex filters over untrusted data, should upgrade.
+Applications that run regex filters over objects whose `__toString()` can modify shared PHP arrays, or evaluate JSONPath over untrusted PHP arrays, should upgrade.
 
-## Behaviour changes
-- Operators after a complete path, outside any filter, are now rejected instead of silently ignored. For example, `$.items[*].p &gt; 10` used to return every `p`, ignoring `&gt; 10`; it now throws `JsonPathException`. Use a filter instead: `$.items[?(@.p &gt; 10)].p`. Valid filter queries are unaffected.
-- A filter expression must be followed by its closing `]`.
-- `find()` results no longer share PHP references with the input array, so modifying a result no longer modifies the input.
+## Breaking changes
+- Queries that exceed `jsonpath.max_traversal_work` now throw `JsonPathException: Traversal exceeded maximum work`. The budget covers recursive descent, wildcard/filter/slice/union loops, and strict array comparisons. Large or expensive trusted queries may need a higher limit or `jsonpath.max_traversal_work=0`.
+- Comparing distinct cyclic arrays with `==` or `!=` now throws `JsonPathException: Nesting level too deep while comparing arrays` instead of PHP's `Error: Nesting level too deep - recursive dependency?`.
+- Boolean and null literals must now match `true`, `false`, and `null` exactly (case-insensitive). Malformed tokens such as `trueX`, `falseZ`, `nullfoo`, `nope`, or `t` now throw `JsonPathException` instead of being silently treated as `true`, `false`, or `null`.
+- Slice bounds now use full 64-bit indexes and follow RFC 9535 clamping and step direction. This fixes `$[4294967296]` selecting element 0, `$[2147483647:]` behaving like `$[:]`, and overflow with very large slice bounds or steps. Out-of-range slice results can differ; for example, `$[-10:3:2]` on `[1, 2, 3]` now returns `[1, 3]` instead of `[2]`.
+- Slices with more than two `:` separators or two adjacent integers now throw instead of silently ignoring the extra parts.
+- Parser and lexer errors now quote the query text or token as written and include its position instead of internal token names. Exact exception message text has changed.
+
+## Features
+- Added the `jsonpath.max_traversal_work` INI setting (`PHP_INI_ALL`, default `10000000`, `0` for unlimited). The value is read once per `find()` call and documented in the README.
+- Parser and lexer errors now report the relevant query text and position, including the offending token in boolean/null literal errors.
 
 ## Bug fixes
-- Negated operands now work under `&amp;&amp;` and `||`, for example `$[?(@.a == 1 &amp;&amp; !@.b)]`. Before, they threw "Unsupported expression operand". A negated operand under a comparison operator, such as `!@.a == 1`, still throws; write `!(@.a == 1)` instead.
-- Returning large subtrees is much faster, because results are no longer copied.
-- `..` now terminates on arrays that contain themselves through PHP references. On very deeply nested arrays it throws `JsonPathException` when PHP's stack limit (`zend.max_allowed_stack_size`) is reached, instead of crashing.
-- A filter error now stops evaluation: an invalid regex pattern produces one warning and one exception instead of one per element.
-- Truncated filter expressions now throw "Unexpected end of filter expression" instead of making `find()` return `NULL`.
-- A regex pattern stored in a PHP reference now works with `=~`.
+- Fixed boolean and null literal validation so malformed tokens cannot silently alter filter results.
+- Fixed 64-bit index and slice handling, including negative bounds, omitted bounds, and step overflow.
+- Fixed slice parsing to reject extra components instead of silently ignoring them.
 
 ## CI
-- A new workflow builds and tests the extension with AddressSanitizer and UndefinedBehaviorSanitizer on PHP 8.3–8.6.
+- Added a libFuzzer harness and fuzzing workflow for `JsonPath::find()`.
 
-## What's Changed
-* fix: evaluate negated operands in binary filter expressions by @crocodele in https://github.com/supermetrics-public/pecl-jsonpath/pull/221
-* fix: return results by reference count instead of copying them by @crocodele in https://github.com/supermetrics-public/pecl-jsonpath/pull/222
-* ci: build and test with AddressSanitizer and UndefinedBehaviorSanitizer by @crocodele in https://github.com/supermetrics-public/pecl-jsonpath/pull/223
-* fix: guard recursive descent against reference cycles and stack exhaustion by @crocodele in https://github.com/supermetrics-public/pecl-jsonpath/pull/224
-* ci: pin setup-php 2.41.0 in the sanitizer workflow by @crocodele in https://github.com/supermetrics-public/pecl-jsonpath/pull/225
-
-**Full Changelog**: https://github.com/supermetrics-public/pecl-jsonpath/compare/v5.0.1...v5.0.2
+**Full Changelog**: https://github.com/supermetrics-public/pecl-jsonpath/compare/v5.0.2...v6.0.0
  </notes>
  <contents>
   <dir name="/">
@@ -501,6 +497,48 @@ Applications that pass untrusted input as the query, or run regex filters over u
  <providesextension>jsonpath</providesextension>
  <extsrcrelease/>
  <changelog>
+  <release>
+   <date>2026-12-22</date>
+   <time>14:34:03</time>
+   <version>
+    <release>6.0.0</release>
+    <api>6.0.0</api>
+   </version>
+   <stability>
+    <release>stable</release>
+    <api>stable</api>
+   </stability>
+   <license uri="https://www.php.net/license/3_01.txt">PHP License</license>
+   <notes>
+## Security
+- Fixed a use-after-free when a regex filter (`=~`) converts an object with `__toString()`. The callback could invalidate arrays while the interpreter was traversing them, producing incorrect results, crashes, or memory corruption ([GHSA-3hcp-j24x-85hm](https://github.com/supermetrics-public/pecl-jsonpath/security/advisories/GHSA-3hcp-j24x-85hm)).
+- Added a per-`find()` traversal work budget to prevent exponential CPU use from shared arrays and amplified queries. The limit is configurable with the new `jsonpath.max_traversal_work` INI setting (default `10000000`; `0` disables the limit).
+
+Applications that run regex filters over objects whose `__toString()` can modify shared PHP arrays, or evaluate JSONPath over untrusted PHP arrays, should upgrade.
+
+## Breaking changes
+- Queries that exceed `jsonpath.max_traversal_work` now throw `JsonPathException: Traversal exceeded maximum work`. The budget covers recursive descent, wildcard/filter/slice/union loops, and strict array comparisons. Large or expensive trusted queries may need a higher limit or `jsonpath.max_traversal_work=0`.
+- Comparing distinct cyclic arrays with `==` or `!=` now throws `JsonPathException: Nesting level too deep while comparing arrays` instead of PHP's `Error: Nesting level too deep - recursive dependency?`.
+- Boolean and null literals must now match `true`, `false`, and `null` exactly (case-insensitive). Malformed tokens such as `trueX`, `falseZ`, `nullfoo`, `nope`, or `t` now throw `JsonPathException` instead of being silently treated as `true`, `false`, or `null`.
+- Slice bounds now use full 64-bit indexes and follow RFC 9535 clamping and step direction. This fixes `$[4294967296]` selecting element 0, `$[2147483647:]` behaving like `$[:]`, and overflow with very large slice bounds or steps. Out-of-range slice results can differ; for example, `$[-10:3:2]` on `[1, 2, 3]` now returns `[1, 3]` instead of `[2]`.
+- Slices with more than two `:` separators or two adjacent integers now throw instead of silently ignoring the extra parts.
+- Parser and lexer errors now quote the query text or token as written and include its position instead of internal token names. Exact exception message text has changed.
+
+## Features
+- Added the `jsonpath.max_traversal_work` INI setting (`PHP_INI_ALL`, default `10000000`, `0` for unlimited). The value is read once per `find()` call and documented in the README.
+- Parser and lexer errors now report the relevant query text and position, including the offending token in boolean/null literal errors.
+
+## Bug fixes
+- Fixed boolean and null literal validation so malformed tokens cannot silently alter filter results.
+- Fixed 64-bit index and slice handling, including negative bounds, omitted bounds, and step overflow.
+- Fixed slice parsing to reject extra components instead of silently ignoring them.
+
+## CI
+- Added a libFuzzer harness and fuzzing workflow for `JsonPath::find()`.
+
+**Full Changelog**: https://github.com/supermetrics-public/pecl-jsonpath/compare/v5.0.2...v6.0.0
+   </notes>
+  </release>
   <release>
    <date>2026-12-18</date>
    <time>11:45:35</time>
