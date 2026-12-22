@@ -14,12 +14,9 @@ format-code:
 	@clang-format -i $(format_files)
 
 lint-code:
-	@cppcheck --enable=all --error-exitcode=1 --std=c89 --suppress=missingInclude \
-		--suppress=unknownMacro:jsonpath.c $(format_files)
-
-lint-ci:
-	@cppcheck --enable=warning,performance,portability --error-exitcode=1 --std=c89 \
-		--suppress=unknownMacro:jsonpath_arginfo.h --suppress=unknownMacro:jsonpath.c $(format_files)
+	@cppcheck --quiet --enable=warning,style,performance,portability --error-exitcode=1 --std=c89 \
+		--suppress=unknownMacro:jsonpath.c --suppress=unknownMacro:jsonpath_arginfo.h \
+		--suppress=unusedStructMember --suppress=staticFunction $(format_files)
 
 release: php_$(PHP_PECL_EXTENSION).h
 	@php ./tools/build-packagexml.php

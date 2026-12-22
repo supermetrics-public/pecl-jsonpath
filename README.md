@@ -386,6 +386,9 @@ You can then find a coverage report in the `lcov_html/` directory.
 
 Please run the code formatter and linter (and fix any issues reported by the linter) before filing a pull request.
 
+The tool versions used by CI are pinned in `mise.toml`. With [mise](https://mise.jdx.dev/) installed, run `mise install`
+in the repository to get the same versions.
+
 You may check the code format and linter automatically before committing by setting up a pre-commit hook:
 
 ```bash

@@ -2,18 +2,27 @@ name: Run lint check with clang-format
 
 on:
   push:
+    branches: [ main ]
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref_name }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout jsonpath
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install tools pinned in mise.toml
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
 
       - name: Perform linting
-        uses: DoozyX/clang-format-lint-action@v0.20
-        with:
-          source: './jsonpath.c ./php_jsonpath.h ./src/jsonpath'
-          extensions: 'c,h'
-          clangFormatVersion: 12
+        run: make -f Makefile.frag format-check
