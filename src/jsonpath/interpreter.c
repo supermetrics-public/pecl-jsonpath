@@ -14,9 +14,18 @@ struct descent_frame {
   const struct descent_frame* parent;
 };
 
-static BOOL_OR_ERR evaluate_binary(zval* arr_head, zval* arr_cur, struct ast_node* tok);
-static BOOL_OR_ERR evaluate_expression(zval* arr_head, zval* arr_cur, struct ast_node* tok);
-static BOOL_OR_ERR evaluate_unary(zval* arr_head, zval* arr_cur, struct ast_node* tok);
+struct compare_state {
+  HashTable pairs;
+  bool initialized;
+};
+
+static bool consume_traversal_work(struct eval_budget* budget);
+static BOOL_OR_ERR identical_values(zval* left, zval* right, struct eval_budget* budget);
+static BOOL_OR_ERR identical_values_internal(zval* left, zval* right, struct eval_budget* budget,
+                                             struct compare_state* state);
+static BOOL_OR_ERR evaluate_binary(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_budget* budget);
+static BOOL_OR_ERR evaluate_expression(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_budget* budget);
+static BOOL_OR_ERR evaluate_unary(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_budget* budget);
 static bool should_stop_iteration(struct eval_context* ctx);
 static BOOL_OR_ERR negate(BOOL_OR_ERR result);
 static bool can_check_inequality(zval* lhs, zval* rhs);
@@ -34,7 +43,8 @@ static bool is_stack_exhausted(void);
 static void exec_selector(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_context* ctx);
 static void exec_slice(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_context* ctx);
 static void exec_wildcard(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_context* ctx);
-static zval* evaluate_primary(struct ast_node* src, zval* tmp_dest, zval* arr_head, zval* arr_cur);
+static zval* evaluate_primary(struct ast_node* src, zval* tmp_dest, zval* arr_head, zval* arr_cur,
+                              struct eval_budget* budget);
 
 void eval_ast(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_context* ctx) {
   if (tok == NULL) {
@@ -112,12 +122,154 @@ static void exec_wildcard(zval* arr_head, zval* arr_cur, struct ast_node* tok, s
   zval* data;
 
   ZEND_HASH_FOREACH_VAL_IND(HASH_OF(arr_cur), data) {
+    if (!consume_traversal_work(ctx->budget)) {
+      break;
+    }
     copy_result_or_continue(arr_head, data, tok, ctx);
     if (should_stop_iteration(ctx)) {
       break;
     }
   }
   ZEND_HASH_FOREACH_END();
+}
+
+static bool consume_traversal_work(struct eval_budget* budget) {
+  if (budget == NULL) {
+    return true;
+  }
+  if (budget->limit > 0 && budget->work >= budget->limit) {
+    throw_jsonpath_exception("Traversal exceeded maximum work");
+    return false;
+  }
+  budget->work++;
+  return true;
+}
+
+static zend_string* compare_pair_key(HashTable* left, HashTable* right) {
+  zend_ulong left_key = (zend_ulong)(uintptr_t)left;
+  zend_ulong right_key = (zend_ulong)(uintptr_t)right;
+  if (left_key > right_key) {
+    zend_ulong tmp = left_key;
+    left_key = right_key;
+    right_key = tmp;
+  }
+  char key_data[2 * sizeof(zend_ulong)];
+  memcpy(key_data, &left_key, sizeof(left_key));
+  memcpy(key_data + sizeof(left_key), &right_key, sizeof(right_key));
+  return zend_string_init(key_data, sizeof(key_data), 0);
+}
+
+static BOOL_OR_ERR identical_arrays(HashTable* left, HashTable* right, struct eval_budget* budget, bool via_reference,
+                                    struct compare_state* state) {
+  if (left == right) {
+    return 1;
+  }
+  if (zend_hash_num_elements(left) != zend_hash_num_elements(right)) {
+    return 0;
+  }
+  if (is_stack_exhausted()) {
+    throw_jsonpath_exception("Maximum nesting depth exceeded while comparing arrays");
+    return BOOL_ERR;
+  }
+
+  zend_string* pair_key = NULL;
+  bool registered = false;
+  if (via_reference) {
+    if (!consume_traversal_work(budget)) {
+      return BOOL_ERR;
+    }
+    if (!state->initialized) {
+      zend_hash_init(&state->pairs, 8, NULL, NULL, 0);
+      state->initialized = true;
+    }
+    pair_key = compare_pair_key(left, right);
+    if (zend_hash_exists(&state->pairs, pair_key)) {
+      zend_string_release(pair_key);
+      throw_jsonpath_exception("Nesting level too deep while comparing arrays");
+      return BOOL_ERR;
+    }
+    zend_hash_add_empty_element(&state->pairs, pair_key);
+    registered = true;
+  }
+
+  int result = 1;
+  HashPosition pos_left, pos_right;
+  zend_hash_internal_pointer_reset_ex(left, &pos_left);
+  zend_hash_internal_pointer_reset_ex(right, &pos_right);
+
+  for (;;) {
+    zval* val_left = zend_hash_get_current_data_ex(left, &pos_left);
+    zval* val_right = zend_hash_get_current_data_ex(right, &pos_right);
+    if (val_left == NULL || val_right == NULL) {
+      result = val_left == NULL && val_right == NULL;
+      break;
+    }
+    if (!consume_traversal_work(budget)) {
+      result = BOOL_ERR;
+      break;
+    }
+
+    zend_string *key_left = NULL, *key_right = NULL;
+    zend_ulong idx_left = 0, idx_right = 0;
+    int type_left = zend_hash_get_current_key_ex(left, &key_left, &idx_left, &pos_left);
+    int type_right = zend_hash_get_current_key_ex(right, &key_right, &idx_right, &pos_right);
+    if (type_left != type_right) {
+      result = 0;
+      break;
+    }
+    if (type_left == HASH_KEY_IS_STRING) {
+      if (!zend_string_equals(key_left, key_right)) {
+        result = 0;
+        break;
+      }
+    } else if (type_left == HASH_KEY_IS_LONG) {
+      if (idx_left != idx_right) {
+        result = 0;
+        break;
+      }
+    } else {
+      result = 0;
+      break;
+    }
+
+    int equal = identical_values_internal(val_left, val_right, budget, state);
+    if (equal != 1) {
+      result = equal;
+      break;
+    }
+
+    zend_hash_move_forward_ex(left, &pos_left);
+    zend_hash_move_forward_ex(right, &pos_right);
+  }
+
+  if (registered) {
+    zend_hash_del(&state->pairs, pair_key);
+    zend_string_release(pair_key);
+  }
+  return result;
+}
+
+static BOOL_OR_ERR identical_values_internal(zval* left, zval* right, struct eval_budget* budget,
+                                             struct compare_state* state) {
+  bool via_reference = Z_ISREF_P(left) || Z_ISREF_P(right);
+  ZVAL_DEREF(left);
+  ZVAL_DEREF(right);
+  if (Z_TYPE_P(left) != Z_TYPE_P(right)) {
+    return 0;
+  }
+  if (Z_TYPE_P(left) == IS_ARRAY) {
+    return identical_arrays(Z_ARRVAL_P(left), Z_ARRVAL_P(right), budget, via_reference, state);
+  }
+  return fast_is_identical_function(left, right);
+}
+
+static BOOL_OR_ERR identical_values(zval* left, zval* right, struct eval_budget* budget) {
+  struct compare_state state = {0};
+  int result = identical_values_internal(left, right, budget, &state);
+  if (state.initialized) {
+    zend_hash_destroy(&state.pairs);
+  }
+  return result;
 }
 
 static void exec_recursive_descent(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_context* ctx,
@@ -144,6 +296,11 @@ static void exec_recursive_descent(zval* arr_head, zval* arr_cur, struct ast_nod
   arr_cur = &held;
 
   const HashTable* ht = Z_ARRVAL_P(arr_cur);
+
+  if (!consume_traversal_work(ctx->budget)) {
+    zval_ptr_dtor(&held);
+    return;
+  }
 
   /* PHP arrays can only form cycles through references */
   if (via_reference && is_ancestor(ht, ancestors)) {
@@ -198,6 +355,9 @@ static void exec_node_filter(zval* arr_head, zval* arr_cur, struct ast_node* tok
   zval* data;
 
   ZEND_HASH_FOREACH_VAL(tok->data.d_list.ht, data) {
+    if (!consume_traversal_work(ctx->budget)) {
+      break;
+    }
     if (ZEND_HANDLE_NUMERIC_STR(Z_STRVAL_P(data), Z_STRLEN_P(data), idx)) {
       /* look up numeric index */
       data = zend_hash_index_find(HASH_OF(arr_cur), idx);
@@ -224,6 +384,9 @@ static void exec_index_filter(zval* arr_head, zval* arr_cur, struct ast_node* to
   zval* index_zv;
 
   ZEND_HASH_FOREACH_VAL(tok->data.d_list.ht, index_zv) {
+    if (!consume_traversal_work(ctx->budget)) {
+      break;
+    }
     zend_long index = Z_LVAL_P(index_zv);
     if (index < 0) {
       index += data_length;
@@ -267,6 +430,9 @@ static void exec_slice(zval* arr_head, zval* arr_cur, struct ast_node* tok, stru
 
   /* Bounds are clamped, so `end - i` is small; comparing it to step avoids overflowing `i + step` */
   for (zend_long i = start; step > 0 ? i < end : i > end;) {
+    if (!consume_traversal_work(ctx->budget)) {
+      break;
+    }
     zval* data = zend_hash_index_find(HASH_OF(arr_cur), i);
     if (data != NULL) {
       copy_result_or_continue(arr_head, data, tok, ctx);
@@ -290,10 +456,13 @@ static void exec_expression(zval* arr_head, zval* arr_cur, struct ast_node* tok,
   zval* data;
 
   ZEND_HASH_FOREACH_VAL_IND(HASH_OF(arr_cur), data) {
+    if (!consume_traversal_work(ctx->budget)) {
+      return;
+    }
     zval snap;
     ZVAL_COPY_DEREF(&snap, data);
 
-    int res = evaluate_expression(arr_head, &snap, tok->data.d_expression.head);
+    int res = evaluate_expression(arr_head, &snap, tok->data.d_expression.head, ctx->budget);
     if (res == BOOL_ERR || EG(exception)) {
       zval_ptr_dtor(&snap);
       return;
@@ -403,7 +572,8 @@ static BOOL_OR_ERR compare_rgxp(zval* lh, zval* rh) {
   return Z_LVAL(retval) > 0;
 }
 
-static zval* evaluate_primary(struct ast_node* src, zval* tmp_dest, zval* arr_head, zval* arr_cur) {
+static zval* evaluate_primary(struct ast_node* src, zval* tmp_dest, zval* arr_head, zval* arr_cur,
+                              struct eval_budget* budget) {
   switch (src->type) {
     case AST_BOOL:
       ZVAL_BOOL(tmp_dest, src->data.d_literal.value_bool);
@@ -423,7 +593,7 @@ static zval* evaluate_primary(struct ast_node* src, zval* tmp_dest, zval* arr_he
     case AST_ROOT:
     case AST_CUR_NODE:
     case AST_SELECTOR: {
-      struct eval_context ctx = {.first_only = true};
+      struct eval_context ctx = {.first_only = true, .budget = budget};
       eval_ast(arr_head, src->type == AST_ROOT ? arr_head : arr_cur, src, &ctx);
       if (EG(exception)) {
         if (ctx.has_first_result) {
@@ -471,20 +641,21 @@ static void copy_result_or_continue(zval* arr_head, zval* arr_cur, struct ast_no
   }
 }
 
-static BOOL_OR_ERR evaluate_expression(zval* arr_head, zval* arr_cur, struct ast_node* tok) {
+static BOOL_OR_ERR evaluate_expression(zval* arr_head, zval* arr_cur, struct ast_node* tok,
+                                       struct eval_budget* budget) {
   if (is_binary(tok->type)) {
-    return evaluate_binary(arr_head, arr_cur, tok);
+    return evaluate_binary(arr_head, arr_cur, tok, budget);
   }
 
   if (is_unary(tok->type)) {
-    return evaluate_unary(arr_head, arr_cur, tok);
+    return evaluate_unary(arr_head, arr_cur, tok, budget);
   }
 
   zval tmp;
   ZVAL_UNDEF(&tmp);
 
   if (tok->type == AST_SELECTOR || tok->type == AST_CUR_NODE) {
-    zval* res = evaluate_primary(tok, &tmp, arr_head, arr_cur);
+    zval* res = evaluate_primary(tok, &tmp, arr_head, arr_cur, budget);
     if (res == NULL) {
       zval_ptr_dtor(&tmp);
       return BOOL_ERR;
@@ -494,7 +665,7 @@ static BOOL_OR_ERR evaluate_expression(zval* arr_head, zval* arr_cur, struct ast
     return EG(exception) ? BOOL_ERR : exists;
   }
 
-  zval* val = evaluate_primary(tok->data.d_unary.right, &tmp, arr_head, arr_cur);
+  zval* val = evaluate_primary(tok->data.d_unary.right, &tmp, arr_head, arr_cur, budget);
   if (val == NULL) {
     zval_ptr_dtor(&tmp);
     return BOOL_ERR;
@@ -509,17 +680,17 @@ static BOOL_OR_ERR negate(BOOL_OR_ERR result) {
   return result == BOOL_ERR ? BOOL_ERR : !result;
 }
 
-static BOOL_OR_ERR evaluate_unary(zval* arr_head, zval* arr_cur, struct ast_node* tok) {
+static BOOL_OR_ERR evaluate_unary(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_budget* budget) {
   zval tmp;
   ZVAL_UNDEF(&tmp);
 
   if (is_unary(tok->data.d_unary.right->type)) {
-    return negate(evaluate_unary(arr_head, arr_cur, tok->data.d_unary.right));
+    return negate(evaluate_unary(arr_head, arr_cur, tok->data.d_unary.right, budget));
   } else if (is_binary(tok->data.d_unary.right->type)) {
-    return negate(evaluate_binary(arr_head, arr_cur, tok->data.d_unary.right));
+    return negate(evaluate_binary(arr_head, arr_cur, tok->data.d_unary.right, budget));
   } else if (tok->data.d_unary.right->type == AST_SELECTOR || tok->data.d_unary.right->type == AST_CUR_NODE) {
     /* ?(!@.selector) */
-    zval* res = evaluate_primary(tok->data.d_unary.right, &tmp, arr_head, arr_cur);
+    zval* res = evaluate_primary(tok->data.d_unary.right, &tmp, arr_head, arr_cur, budget);
     if (res == NULL) {
       zval_ptr_dtor(&tmp);
       return BOOL_ERR;
@@ -529,7 +700,7 @@ static BOOL_OR_ERR evaluate_unary(zval* arr_head, zval* arr_cur, struct ast_node
     return EG(exception) ? BOOL_ERR : result;
   }
 
-  zval* val = evaluate_primary(tok->data.d_unary.right, &tmp, arr_head, arr_cur);
+  zval* val = evaluate_primary(tok->data.d_unary.right, &tmp, arr_head, arr_cur, budget);
   if (val == NULL) {
     zval_ptr_dtor(&tmp);
     return BOOL_ERR;
@@ -544,21 +715,22 @@ static bool is_logical_node(struct ast_node* tok) {
   return tok->type == AST_OR || tok->type == AST_AND;
 }
 
-zval* evaluate_operand(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct ast_node* operand, zval* tmp_val) {
+zval* evaluate_operand(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct ast_node* operand, zval* tmp_val,
+                       struct eval_budget* budget) {
   if (is_binary(operand->type)) {
-    int result = evaluate_binary(arr_head, arr_cur, operand);
+    int result = evaluate_binary(arr_head, arr_cur, operand, budget);
     RETURN_NULL_IF_ERR(result);
     ZVAL_BOOL(tmp_val, result);
     return tmp_val;
   } else if (is_unary(operand->type) && is_logical_node(tok)) {
     /* ?(!@.selector <or|and> [operand]) */
-    int result = evaluate_unary(arr_head, arr_cur, operand);
+    int result = evaluate_unary(arr_head, arr_cur, operand, budget);
     RETURN_NULL_IF_ERR(result);
     ZVAL_BOOL(tmp_val, result);
     return tmp_val;
   } else if ((operand->type == AST_SELECTOR || operand->type == AST_CUR_NODE) && is_logical_node(tok)) {
     /* ?(@.selector <or|and> [operand]) */
-    zval* tmp = evaluate_primary(operand, tmp_val, arr_head, arr_cur);
+    zval* tmp = evaluate_primary(operand, tmp_val, arr_head, arr_cur, budget);
     if (tmp == NULL) {
       return NULL;
     }
@@ -572,7 +744,7 @@ zval* evaluate_operand(zval* arr_head, zval* arr_cur, struct ast_node* tok, stru
     return tmp_val;
   }
 
-  return evaluate_primary(operand, tmp_val, arr_head, arr_cur);
+  return evaluate_primary(operand, tmp_val, arr_head, arr_cur, budget);
 }
 
 /* Only != operator can support undefined operand values (i.e. when a selector returns no result). This check is mostly
@@ -581,7 +753,7 @@ static bool can_shortcut_binary_evaluation(struct ast_node* operator, zval * ope
   return Z_TYPE_P(operand) == IS_UNDEF && operator->type != AST_NE;
 }
 
-static BOOL_OR_ERR evaluate_binary(zval* arr_head, zval* arr_cur, struct ast_node* tok) {
+static BOOL_OR_ERR evaluate_binary(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_budget* budget) {
   zval tmp_lh, tmp_rh;
   ZVAL_UNDEF(&tmp_lh);
   ZVAL_UNDEF(&tmp_rh);
@@ -589,7 +761,7 @@ static BOOL_OR_ERR evaluate_binary(zval* arr_head, zval* arr_cur, struct ast_nod
   int result = BOOL_ERR;
 
   /* Each operand is an owned value, so evaluating the other side (which can run __toString()) cannot change it. */
-  zval* val_lh = evaluate_operand(arr_head, arr_cur, tok, lh_operand, &tmp_lh);
+  zval* val_lh = evaluate_operand(arr_head, arr_cur, tok, lh_operand, &tmp_lh, budget);
   if (val_lh == NULL) {
     goto cleanup;
   }
@@ -599,7 +771,7 @@ static BOOL_OR_ERR evaluate_binary(zval* arr_head, zval* arr_cur, struct ast_nod
     goto cleanup;
   }
 
-  zval* val_rh = evaluate_operand(arr_head, arr_cur, tok, rh_operand, &tmp_rh);
+  zval* val_rh = evaluate_operand(arr_head, arr_cur, tok, rh_operand, &tmp_rh, budget);
   if (val_rh == NULL) {
     goto cleanup;
   }
@@ -611,11 +783,13 @@ static BOOL_OR_ERR evaluate_binary(zval* arr_head, zval* arr_cur, struct ast_nod
 
   switch (tok->type) {
     case AST_EQ:
-      result = fast_is_identical_function(val_lh, val_rh);
+      result = identical_values(val_lh, val_rh, budget);
       break;
-    case AST_NE:
-      result = !fast_is_identical_function(val_lh, val_rh);
+    case AST_NE: {
+      int equal = identical_values(val_lh, val_rh, budget);
+      result = equal < 0 ? BOOL_ERR : !equal;
       break;
+    }
     case AST_LT:
       result = can_check_inequality(val_lh, val_rh) && compare(val_lh, val_rh) < 0;
       break;

@@ -342,6 +342,7 @@ Applications that pass untrusted input as the query, or run regex filters over u
      <file name="073.phpt" role="test"/>
      <file name="074.phpt" role="test"/>
      <file name="075.phpt" role="test"/>
+     <file name="076.phpt" role="test"/>
     </dir>
     <dir name="comparison_misc">
      <file name="001.phpt" role="test"/>
@@ -351,6 +352,7 @@ Applications that pass untrusted input as the query, or run regex filters over u
     <dir name="comparison_recursive_descent">
      <file name="001.phpt" role="test"/>
      <file name="002.phpt" role="test"/>
+     <file name="003.phpt" role="test"/>
     </dir>
     <dir name="comparison_root">
      <file name="001.phpt" role="test"/>
@@ -389,6 +391,7 @@ Applications that pass untrusted input as the query, or run regex filters over u
      <file name="001.phpt" role="test"/>
      <file name="002.phpt" role="test"/>
      <file name="003.phpt" role="test"/>
+     <file name="004.phpt" role="test"/>
     </dir>
     <dir name="isset">
      <file name="001.phpt" role="test"/>
@@ -458,6 +461,8 @@ Applications that pass untrusted input as the query, or run regex filters over u
      <file name="010.phpt" role="test"/>
      <file name="011.phpt" role="test"/>
      <file name="012.phpt" role="test"/>
+     <file name="013.phpt" role="test"/>
+     <file name="014.phpt" role="test"/>
     </dir>
     <dir name="regex">
      <file name="001.phpt" role="test"/>
