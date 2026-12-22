@@ -26,10 +26,10 @@ static BOOL_OR_ERR identical_values_internal(zval* left, zval* right, struct eva
 static BOOL_OR_ERR evaluate_binary(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_budget* budget);
 static BOOL_OR_ERR evaluate_expression(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_budget* budget);
 static BOOL_OR_ERR evaluate_unary(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_budget* budget);
-static bool should_stop_iteration(struct eval_context* ctx);
+static bool should_stop_iteration(const struct eval_context* ctx);
 static BOOL_OR_ERR negate(BOOL_OR_ERR result);
 static bool can_check_inequality(zval* lhs, zval* rhs);
-static bool can_shortcut_binary_evaluation(struct ast_node* operator, zval * operand);
+static bool can_shortcut_binary_evaluation(const struct ast_node* operator, zval * operand);
 static BOOL_OR_ERR compare_rgxp(zval* lh, zval* rh);
 static int compare(zval* lh, zval* rh);
 static void copy_result_or_continue(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_context* ctx);
@@ -145,7 +145,7 @@ static bool consume_traversal_work(struct eval_budget* budget) {
   return true;
 }
 
-static zend_string* compare_pair_key(HashTable* left, HashTable* right) {
+static zend_string* compare_pair_key(const HashTable* left, const HashTable* right) {
   zend_ulong left_key = (zend_ulong)(uintptr_t)left;
   zend_ulong right_key = (zend_ulong)(uintptr_t)right;
   if (left_key > right_key) {
@@ -619,7 +619,7 @@ static zval* evaluate_primary(struct ast_node* src, zval* tmp_dest, zval* arr_he
   }
 }
 
-static bool should_stop_iteration(struct eval_context* ctx) {
+static bool should_stop_iteration(const struct eval_context* ctx) {
   return EG(exception) || ctx->stop;
 }
 
@@ -711,12 +711,12 @@ static BOOL_OR_ERR evaluate_unary(zval* arr_head, zval* arr_cur, struct ast_node
   return EG(exception) ? BOOL_ERR : result;
 }
 
-static bool is_logical_node(struct ast_node* tok) {
+static bool is_logical_node(const struct ast_node* tok) {
   return tok->type == AST_OR || tok->type == AST_AND;
 }
 
-zval* evaluate_operand(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct ast_node* operand, zval* tmp_val,
-                       struct eval_budget* budget) {
+static zval* evaluate_operand(zval* arr_head, zval* arr_cur, const struct ast_node* tok, struct ast_node* operand,
+                              zval* tmp_val, struct eval_budget* budget) {
   if (is_binary(operand->type)) {
     int result = evaluate_binary(arr_head, arr_cur, operand, budget);
     RETURN_NULL_IF_ERR(result);
@@ -749,7 +749,7 @@ zval* evaluate_operand(zval* arr_head, zval* arr_cur, struct ast_node* tok, stru
 
 /* Only != operator can support undefined operand values (i.e. when a selector returns no result). This check is mostly
  * an optimization, but is necessary to prevent compare_rgxp() from segfaulting on undefined values. */
-static bool can_shortcut_binary_evaluation(struct ast_node* operator, zval * operand) {
+static bool can_shortcut_binary_evaluation(const struct ast_node* operator, zval * operand) {
   return Z_TYPE_P(operand) == IS_UNDEF && operator->type != AST_NE;
 }
 

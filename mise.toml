@@ -1,0 +1,7 @@
+[settings]
+lockfile = true
+minimum_release_age = "2d"
+
+[tools]
+"conda:cppcheck" = "2.23.0"
+clang-format = "12.0.1"
