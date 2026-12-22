@@ -24,6 +24,7 @@ zend_class_entry* jsonpath_exception_ce;
 #include "jsonpath_arginfo.h"
 
 #define LEX_TOK_ARR_LEN 64
+#define JSONPATH_DEFAULT_MAX_TRAVERSAL_WORK 10000000
 
 PHP_METHOD(JsonPath_JsonPath, find) {
   char* j_path;
@@ -87,7 +88,8 @@ PHP_METHOD(JsonPath_JsonPath, find) {
   /* execute the JSON-path query instructions against the search target (PHP object/array) */
 
   array_init(return_value);
-  struct eval_context ctx = {.results = return_value, .first_only = false, .stop = false};
+  struct eval_budget budget = {.work = 0, .limit = JSONPATH_DEFAULT_MAX_TRAVERSAL_WORK};
+  struct eval_context ctx = {.results = return_value, .first_only = false, .stop = false, .budget = &budget};
 
   eval_ast(search_target, search_target, head, &ctx);
 
