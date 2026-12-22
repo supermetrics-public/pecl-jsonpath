@@ -4,6 +4,14 @@
 #include "parser.h"
 #include "php.h"
 
-void eval_ast(zval* arr_head, zval* arr_cur, struct ast_node* tok, zval* return_value);
+struct eval_context {
+  zval* results;
+  bool first_only;
+  bool stop;
+  zval first_result;
+  bool has_first_result;
+};
+
+void eval_ast(zval* arr_head, zval* arr_cur, struct ast_node* tok, struct eval_context* ctx);
 
 #endif /* INTERPRETER_H */

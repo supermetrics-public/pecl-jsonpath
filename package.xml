@@ -474,6 +474,8 @@ Applications that pass untrusted input as the query, or run regex filters over u
      <file name="012.phpt" role="test"/>
      <file name="013.phpt" role="test"/>
      <file name="014.phpt" role="test"/>
+     <file name="015.phpt" role="test"/>
+     <file name="016.phpt" role="test"/>
     </dir>
     <dir name="utils">
      <file name="sort_recursively.php" role="test"/>
