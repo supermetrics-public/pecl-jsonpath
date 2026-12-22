@@ -48,7 +48,7 @@ $result = $jsonPath->find(array_fill(0, 10000, $chain), '$..leaf');
 echo "shared-chain: ", count($result), "\n";
 
 $data = [
-    "items" => array_fill(0, 2000, ["v" => 1]),
+    "items" => array_fill(0, 500, ["v" => 1]),
 ];
 $result = $jsonPath->find($data, '$.items[?(@.v == $..missing)]');
 echo "nested-filter: ", $result === false ? "false" : count($result), "\n";

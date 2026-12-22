@@ -34,8 +34,8 @@ ZEND_DECLARE_MODULE_GLOBALS(jsonpath)
 #define JSONPATH_G(v) ZEND_MODULE_GLOBALS_ACCESSOR(jsonpath, v)
 
 PHP_INI_BEGIN()
-STD_PHP_INI_ENTRY("jsonpath.max_traversal_work", "10000000", PHP_INI_ALL, OnUpdateLongGEZero, max_traversal_work,
-                  zend_jsonpath_globals, jsonpath_globals)
+STD_PHP_INI_ENTRY("jsonpath.max_traversal_work", ZEND_TOSTR(JSONPATH_DEFAULT_MAX_TRAVERSAL_WORK), PHP_INI_ALL,
+                  OnUpdateLongGEZero, max_traversal_work, zend_jsonpath_globals, jsonpath_globals)
 PHP_INI_END()
 
 static PHP_GINIT_FUNCTION(jsonpath) {
