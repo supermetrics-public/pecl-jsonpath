@@ -16,7 +16,7 @@ format-code:
 lint-code:
 	@cppcheck --quiet --enable=warning,style,performance,portability --error-exitcode=1 --std=c89 \
 		--suppress=unknownMacro:jsonpath.c --suppress=unknownMacro:jsonpath_arginfo.h \
-		--suppress=unusedStructMember --suppress=staticFunction $(format_files)
+		--suppress=unusedStructMember $(format_files)
 
 release: php_$(PHP_PECL_EXTENSION).h
 	@php ./tools/build-packagexml.php
