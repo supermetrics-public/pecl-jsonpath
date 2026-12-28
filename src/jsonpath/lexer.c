@@ -10,8 +10,8 @@
 #define EAT_WHITESPACE() for (; CUR_CHAR() == ' '; NEXT_CHAR())
 #define PEEK_CHAR() *(*p + 1)
 
-static bool extract_quoted_literal(char** p, char* json_path, struct jpath_token* token);
-static bool extract_regex(char** p, char* json_path, struct jpath_token* token);
+static bool extract_quoted_literal(char** p, const char* json_path, struct jpath_token* token);
+static bool extract_regex(char** p, const char* json_path, struct jpath_token* token);
 static void extract_boolean_or_null_literal(char** p, struct jpath_token* token);
 static void extract_unbounded_literal(char** p, struct jpath_token* token);
 static void extract_unbounded_numeric_literal(char** p, struct jpath_token* token);
@@ -65,7 +65,7 @@ int token_text_len(const struct jpath_token* tok) {
   return len;
 }
 
-bool scan(char** p, struct jpath_token* token, char* json_path) {
+bool scan(char** p, struct jpath_token* token, const char* json_path) {
   token->len = 0;
   token->type = LEX_NOT_FOUND;
   token->val = NULL;
@@ -269,10 +269,10 @@ static void raise_error(const char* msg, const char* json_path, const char* cur_
 }
 
 /* Extract contents of string bounded by either single or double quotes */
-static bool extract_quoted_literal(char** p, char* json_path, struct jpath_token* token) {
+static bool extract_quoted_literal(char** p, const char* json_path, struct jpath_token* token) {
   char quote_type;
   bool quote_found = false;
-  char* start = *p;
+  const char* start = *p;
 
   for (; (CUR_CHAR() == '\'' || CUR_CHAR() == '"' || CUR_CHAR() == ' '); NEXT_CHAR()) {
     /* Find first occurrence of single or double quote */
@@ -324,10 +324,10 @@ static bool extract_quoted_literal(char** p, char* json_path, struct jpath_token
   return true;
 }
 
-static bool extract_regex(char** p, char* json_path, struct jpath_token* token) {
+static bool extract_regex(char** p, const char* json_path, struct jpath_token* token) {
   token->len = 0;
   token->val = *p;
-  char* start = *p;
+  const char* start = *p;
 
   /* consume opening slash */
   token->len++;

@@ -27,7 +27,7 @@
 static bool is_logical_operator(lex_token type);
 static bool make_numeric_node(struct ast_node* tok, char* str, int str_len);
 static bool numeric_to_long(char* str, int str_len, zend_long* dest);
-static bool validate_expression_head(struct ast_node* tok);
+static bool validate_expression_head(const struct ast_node* tok);
 static struct ast_node* get_binary_node_from_pool(struct node_pool* pool, enum ast_type type, struct ast_node* left,
                                                   struct ast_node* right);
 static struct ast_node* get_node_from_pool(struct node_pool* pool, enum ast_type type);
@@ -633,7 +633,7 @@ bool is_binary(enum ast_type type) {
   }
 }
 
-static bool validate_expression_head(struct ast_node* tok) {
+static bool validate_expression_head(const struct ast_node* tok) {
   if (tok == NULL) {
     return false;
   }
